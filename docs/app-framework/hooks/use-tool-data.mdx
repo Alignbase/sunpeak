@@ -56,7 +56,7 @@ Returns a `ToolData<TInput, TOutput>` object with the following fields:
 </ResponseField>
 
 <ResponseField name="isError" type="boolean">
-  Whether the tool result indicates an error.
+  Whether the tool result has `isError: true`. Check it before reading `output`: an error result usually has no `structuredContent`, so `output` holds its `content` blocks instead of `TOutput`.
 </ResponseField>
 
 <ResponseField name="isLoading" type="boolean">
@@ -102,6 +102,28 @@ function ReviewResource() {
   );
 }
 ```
+
+## Render Tool Errors
+
+When a tool returns `isError: true`, or its handler throws, `isError` becomes `true`. Read the message from the `content` blocks in `output`:
+
+```tsx
+import { useToolData } from 'sunpeak';
+
+function OrderResource() {
+  const { output, isError, isLoading } = useToolData<unknown, { status: string }>();
+
+  if (isLoading) return <p>Loading order...</p>;
+  if (isError) {
+    const blocks = Array.isArray(output) ? (output as { type: string; text?: string }[]) : [];
+    const message = blocks.find((block) => block.type === 'text')?.text ?? 'The tool failed.';
+    return <p role="alert">{message}</p>;
+  }
+  return <p>Status: {output?.status}</p>;
+}
+```
+
+See [MCP App Error Handling](/mcp-apps/error-handling) for server-side errors, rejected requests, and tests.
 
 ## Stream a Preview Before Complete Input Arrives
 

@@ -111,7 +111,7 @@ Tools declare parameters with [JSON Schema](https://json-schema.org/). When `$sc
 
 The server **MUST** validate every tool input. A client may validate arguments before sending them, but the server cannot rely on that check because clients and models are outside the server's trust boundary.
 
-Input that matches the JSON-RPC request shape but fails business validation should normally return a tool execution error with `isError: true`. A malformed `tools/call` request uses a JSON-RPC protocol error.
+Arguments that fail validation, such as a date in the wrong format or a value out of range, return a tool execution error with `isError: true` so the model can correct them and retry. A `tools/call` request that is malformed, or names an unknown or disabled tool, gets a JSON-RPC protocol error instead. `McpServer` in the TypeScript SDK follows this rule: arguments that fail `inputSchema` return `isError: true` with an `Input validation error` message.
 
 TypeScript SDKs can accept schemas from libraries such as [Zod](https://zod.dev/) and convert them to JSON Schema.
 
@@ -147,9 +147,9 @@ MCP separates two error types:
 | Error type           | Use it for                                                           | Shape                               |
 | -------------------- | -------------------------------------------------------------------- | ----------------------------------- |
 | Protocol error       | Unknown tool, malformed request, or server protocol failure.         | JSON-RPC `error`.                   |
-| Tool execution error | Invalid business input, upstream API failure, or tool logic failure. | Normal result with `isError: true`. |
+| Tool execution error | Invalid argument values, upstream API failure, or tool logic failure. | Normal result with `isError: true`. |
 
-Tool execution errors should explain how the caller can fix the request because clients can pass that feedback to the model for a corrected retry.
+Tool execution errors should explain how the caller can fix the request because clients **SHOULD** pass that feedback to the model for a corrected retry. A call that uses an expired or unknown handle, such as a cart ID from an earlier call, should also return a tool execution error that says so, so the model can create a new one. See [MCP App Error Handling](/mcp-apps/error-handling) for how errors reach the View and how to render them.
 
 ## Treat Annotations as Hints
 
