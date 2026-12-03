@@ -25,8 +25,8 @@ Those are separate protocol layers, so updating an MCP server does not remove th
 
 | Layer | Current standard | Current sunpeak |
 | --- | --- | --- |
-| Host ↔ MCP server | Core MCP `2026-07-28` | Core MCP `2025-11-25` through the SDK 2.0 legacy compatibility transport |
-| View ↔ Host | MCP Apps `2026-01-26` | MCP Apps `2026-01-26` through `@modelcontextprotocol/ext-apps` v2.0 |
+| Host ↔ MCP server | Core MCP `2026-07-28` | Core MCP `2025-11-25` through the SDK 2.4 legacy compatibility transport |
+| View ↔ Host | MCP Apps `2026-01-26` | MCP Apps `2026-01-26` through `@modelcontextprotocol/ext-apps` v2.1 |
 
 <Warning>
   sunpeak's `--stateless` option creates a fresh MCP server for each HTTP request, but it does
@@ -124,7 +124,7 @@ Tool-to-View linkage does not change. A UI tool still points to a `ui://` resour
 | Dual-era | Supported through the 2026 path or legacy fallback | Supported through the 2026 path or legacy fallback |
 | Modern-only `2026-07-28` | Supported | Supported |
 
-The sunpeak inspector and test client now use the SDK 2.0 client's automatic version negotiation. A modern-only server should still return a clear error when a separate legacy client sends `initialize`, because that client has no way to negotiate forward.
+The sunpeak inspector and test client now use the SDK 2.4 client's automatic version negotiation. A modern-only server should still return a clear error when a separate legacy client sends `initialize`, because that client has no way to negotiate forward.
 
 ## Prepare a sunpeak App for the Modern Wire Protocol
 

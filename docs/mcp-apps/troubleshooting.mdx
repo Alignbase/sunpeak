@@ -51,7 +51,7 @@ If assets loaded, confirm the View calls `app.connect()` and registers tool inpu
 
 ## View renders, but data or actions fail
 
-Check the result from `tools/call`. Put data the View needs in `structuredContent`, keep readable `content` for text-only clients, and make successful `structuredContent` match any declared `outputSchema`. A View should check `isError` before using a tool result. See [tool schemas](/mcp-apps/server/tool-schemas) and [result channels](/mcp-apps/server/content-structuredcontent-meta).
+Check the result from `tools/call`. Put data the View needs in `structuredContent`, keep readable `content` for text-only clients, and make successful `structuredContent` match any declared `outputSchema`. A View should check `isError` before using a tool result; see [error handling](/mcp-apps/error-handling). See [tool schemas](/mcp-apps/server/tool-schemas) and [result channels](/mcp-apps/server/content-structuredcontent-meta).
 
 For a View-initiated `callServerTool()` request, confirm the tool exists on the same MCP server and its `_meta.ui.visibility` includes `"app"`. A tool with `visibility: ["model"]` cannot be called by the View. An app-only helper uses `visibility: ["app"]` so the model does not see it. See [tool visibility](/mcp-apps/server/tool-meta) and [`callServerTool()`](/mcp-apps/app/requests/call-server-tool).
 

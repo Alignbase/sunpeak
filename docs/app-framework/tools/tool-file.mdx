@@ -124,7 +124,29 @@ export default async function (args: Args, extra: ToolHandlerExtra) {
 **Return types:**
 - `{ structuredContent: unknown }` — Structured data passed to the resource via `useToolData()`
 - `{ content: [{ type: 'text', text: string }] }` — Text content
+- `{ isError: true, content: [...] }` — A tool execution error the model and resource can see
 - A plain string is normalized to `{ content: [{ type: 'text', text }] }`
+
+### Errors
+
+Return `isError: true` with a message that says how to fix the call when the input is wrong or an upstream service fails:
+
+```ts
+if (!order) {
+  return {
+    isError: true,
+    content: [{ type: 'text', text: `Order ${args.orderId} does not exist.` }],
+  };
+}
+```
+
+If the handler throws, sunpeak returns `isError: true` with the error message as text. `sunpeak dev` prefixes it with `Error: ` and logs it to the terminal. The production server returns the message unchanged, so don't throw errors that contain secrets or internal details. Arguments that fail `schema` validation also return `isError: true`, and the handler doesn't run.
+
+<Warning>
+  `sunpeak dev` makes every `schema` field optional so the inspector and simulations can call tools with partial arguments. Production servers from `sunpeak build` enforce required fields. Check required-argument handling with `sunpeak start` before you rely on it.
+</Warning>
+
+See [MCP App Error Handling](/mcp-apps/error-handling) for rendering errors in the resource and testing them.
 
 ## ToolHandlerExtra
 

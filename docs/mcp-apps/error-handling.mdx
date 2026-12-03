@@ -1,0 +1,266 @@
+---
+title: 'MCP App Error Handling: Tool Errors, isError, and Failed View Requests'
+sidebarTitle: 'Error Handling'
+description: 'Handle errors in MCP Apps end to end. Covers tool execution errors vs JSON-RPC protocol errors, what the TypeScript SDK turns into isError results, rendering failed tool results in the View, rejected callServerTool requests, timeouts, host-declined actions, cancellation, and testing error states.'
+keywords:
+  [
+    'MCP App error handling',
+    'MCP tool error',
+    'MCP isError',
+    'MCP tool execution error',
+    'MCP protocol error',
+    'callServerTool error',
+    'ontoolresult isError',
+    'MCP input validation error',
+    'MCP request timeout',
+    'ChatGPT App error',
+    'Claude App error',
+  ]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+An MCP App can fail in three places: in the server's tool handler, in a request the View sends to the host, and in the host itself when it declines an action. Each one reports failure differently. A View that handles only one of them shows a spinner forever, or renders an error message as if it were data.
+
+## The Two MCP Error Channels
+
+MCP reports a failed `tools/call` in one of two ways:
+
+| Channel | When it is used | What the caller sees |
+| --- | --- | --- |
+| Tool execution error | The request was valid and reached the tool, but the tool failed: bad argument values, an upstream API error, missing permissions, business rules. | A normal `CallToolResult` with `isError: true` and an explanation in `content`. |
+| Protocol error | The request could not be handled at all: unknown or disabled tool, a malformed request, a server failure outside the tool. | A JSON-RPC `error` response. The SDK request promise rejects. |
+
+The [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling) lists input validation errors, such as a date in the wrong format or a value out of range, under tool execution errors. Clients should pass that text to the model so it can correct the arguments and retry. Write error text for the model and the user: say what was wrong and what a valid call looks like.
+
+```ts
+return {
+  isError: true,
+  content: [
+    {
+      type: 'text',
+      text: 'No flights found for date 2026-02-30. Use a real calendar date in YYYY-MM-DD format.',
+    },
+  ],
+};
+```
+
+## What the TypeScript SDK Does for You
+
+`McpServer` from `@modelcontextprotocol/server` 2.x (used by `registerAppTool` and by sunpeak) converts most failures into tool execution errors before they reach the client:
+
+| Failure | Result |
+| --- | --- |
+| Handler throws an `Error` | `isError: true` with the error message as text |
+| Arguments fail `inputSchema` validation | `isError: true` with `Input validation error: ...`. The handler never runs. |
+| Successful result fails `outputSchema`, or omits `structuredContent` when one is declared | `isError: true` with `Output validation error: ...` |
+| Unknown or disabled tool name | JSON-RPC `-32602` (Invalid params) |
+
+Two consequences:
+
+- Thrown error messages reach the model and the host. Don't throw errors that contain stack traces, SQL, tokens, or internal hostnames. Catch upstream failures and return your own message.
+- Results with `isError: true` skip `outputSchema` validation. An error result doesn't need to match your success schema, and the View can't assume it does.
+
+## Errors in sunpeak Tool Handlers
+
+sunpeak tool files follow the same rules. Return an error result for failures the caller can act on:
+
+```ts
+// src/tools/get-order.ts
+import { z } from 'zod';
+import type { AppToolConfig, ToolHandlerExtra } from 'sunpeak/mcp';
+
+export const tool: AppToolConfig = {
+  resource: 'order',
+  title: 'Get Order',
+  description: 'Show the status of an order by its order number',
+};
+
+export const schema = {
+  orderId: z.string().describe('Order number, such as A-1042'),
+};
+
+type Args = z.infer<z.ZodObject<typeof schema>>;
+
+export default async function ({ orderId }: Args, extra: ToolHandlerExtra) {
+  const res = await fetch(`https://api.example.com/orders/${orderId}`, {
+    signal: extra.mcpReq.signal,
+  });
+
+  if (res.status === 404) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: `Order ${orderId} does not exist. Ask the user for the order number.` }],
+    };
+  }
+  if (!res.ok) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: 'The order service is unavailable. Try again in a minute.' }],
+    };
+  }
+
+  const order = await res.json();
+  return {
+    structuredContent: { order },
+    content: [{ type: 'text', text: `Order ${orderId}: ${order.status}` }],
+  };
+}
+```
+
+If a handler throws, both `sunpeak dev` and the production server return `isError: true`. The dev server prefixes the message with `Error: ` and logs it to the terminal. The production server returns the message unchanged.
+
+<Warning>
+  `sunpeak dev` makes every input schema field optional so the inspector and mock simulations can call tools with partial arguments. The production server built by `sunpeak build` enforces required fields. Test missing-argument cases against `sunpeak start` before relying on them.
+</Warning>
+
+## Render Tool Errors in the View
+
+The host sends the tool result to the View with `ui/notifications/tool-result`, including `isError`. Check it before reading `structuredContent`:
+
+```ts
+app.addEventListener('toolresult', (result) => {
+  if (result.isError) {
+    const text = result.content
+      ?.flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n');
+    showError(text || 'The tool failed.');
+    return;
+  }
+  renderOrder(result.structuredContent);
+});
+```
+
+In React with sunpeak, read `isError` from [`useToolData`](/app-framework/hooks/use-tool-data). When the error result has no `structuredContent`, `output` holds the result's `content` array instead of your success type, so branch on `isError` first:
+
+```tsx
+import { useToolData } from 'sunpeak';
+
+function OrderView() {
+  const { output, isError, isLoading, isCancelled } = useToolData<unknown, { order: Order }>();
+
+  if (isCancelled) return <p>Request cancelled.</p>;
+  if (isLoading) return <OrderSkeleton />;
+  if (isError) {
+    const blocks = Array.isArray(output) ? (output as { type: string; text?: string }[]) : [];
+    const message = blocks.find((b) => b.type === 'text')?.text ?? 'Something went wrong.';
+    return <p role="alert">{message}</p>;
+  }
+  return <OrderCard order={output!.order} />;
+}
+```
+
+The model also receives the error text and usually responds in the conversation. Keep the View's error state short and avoid repeating a long explanation the model will give anyway.
+
+## Handle Rejected View Requests
+
+Requests the View sends through `App` can fail in two ways. Check both.
+
+**`callServerTool()`** resolves with `isError: true` for tool execution errors and rejects for protocol and transport failures. In ext-apps 2.x an unknown tool name rejects instead of resolving.
+
+```ts
+async function refresh(orderId: string) {
+  try {
+    const result = await app.callServerTool({ name: 'get-order', arguments: { orderId } });
+    if (result.isError) {
+      const text = result.content.flatMap((block) => (block.type === 'text' ? [block.text] : []));
+      showError(text.join('\n') || 'The tool failed.');
+      return;
+    }
+    renderOrder(result.structuredContent);
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'REQUEST_TIMEOUT') showError('The request took too long. Try again.');
+    else showError('Could not reach the server.');
+  }
+}
+```
+
+Local SDK failures are `SdkError` with string codes such as `REQUEST_TIMEOUT` and `CONNECTION_CLOSED`. JSON-RPC errors from the host are `ProtocolError` with numeric codes. Match on `code`, not on message text; see [SDK v2 migration](/mcp-apps/sdk-v2-migration#update-error-handling). Requests time out after 60 seconds by default. Pass `{ timeout }` or `{ signal }` as the second argument to change that or to cancel from the UI; see [`callServerTool()`](/mcp-apps/app/requests/call-server-tool#cancelling-a-request).
+
+**Host-mediated actions** report a declined request in the result. [`openLink()`](/mcp-apps/app/requests/open-link), [`sendMessage()`](/mcp-apps/app/requests/send-message), and [`downloadFile()`](/mcp-apps/app/requests/download-file) resolve with `isError: true` when the host or user declines. Give the user a fallback, such as showing the URL or copying the text:
+
+```ts
+const { isError } = await app.openLink({ url: order.trackingUrl });
+if (isError) showCopyableLink(order.trackingUrl);
+```
+
+Before calling an optional request, check [`getHostCapabilities()`](/mcp-apps/app/accessors/get-host-capabilities). A request the host doesn't support may reject, so hide the control instead of showing a button that always fails.
+
+## Cancellation Is Not an Error
+
+The host sends `ui/notifications/tool-cancelled` when the user stops a tool call or the host aborts it. No tool result follows. Handle it with [`ontoolcancelled`](/mcp-apps/app/event-handlers/ontoolcancelled), or read `isCancelled` and `cancelReason` from `useToolData`. Clear loading states and show a neutral message, not an error.
+
+On the server, pass `extra.mcpReq.signal` to `fetch` and other cancellable work so a cancelled call stops consuming resources.
+
+## Errors During Startup
+
+If the View never finishes the `ui/initialize` handshake, tool input and result handlers never run. Register handlers before calling `app.connect()` and catch its rejection:
+
+```ts
+app.addEventListener('toolresult', handleResult);
+app.connect().catch((error) => {
+  console.error('MCP App failed to connect', error);
+  showError('This view could not connect to the host.');
+});
+```
+
+For a blank iframe, blocked scripts, or a View that never opens, see [Troubleshooting](/mcp-apps/troubleshooting).
+
+## Test Error States
+
+Write tests for the error path, not just the success path. In a sunpeak project, a [unit test](/testing/unit) can call the handler directly:
+
+```ts
+import { expect, test, vi } from 'vitest';
+import handler from '../../src/tools/get-order';
+
+test('unknown order returns an actionable error', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+  const extra = { mcpReq: { signal: new AbortController().signal } } as never;
+  const result = await handler({ orderId: 'missing' }, extra);
+  expect(result.isError).toBe(true);
+});
+```
+
+For any MCP server, the `mcp` fixture from `sunpeak/test` calls the tool over the protocol. This test needs the real handler to run:
+
+```ts
+import { test, expect } from 'sunpeak/test';
+
+test('unknown order returns an actionable error', async ({ mcp }) => {
+  const result = await mcp.callTool('get-order', { orderId: 'missing' });
+  expect(result).toBeError();
+  expect(result).toHaveTextContent('does not exist');
+});
+```
+
+<Note>
+  In a sunpeak project, e2e tests run against `sunpeak dev`, which returns a UI tool's simulation `toolResult` instead of running its handler. Once you add the error simulation below, `mcp.callTool('get-order', ...)` returns that simulation's text, and this test fails. Run protocol tests like this one against a backend-only tool, or a UI tool with no simulation result. For UI tools, test handler errors with a unit test instead.
+</Note>
+
+To check how the View renders an error, add a [simulation](/testing/simulations) whose `toolResult` sets `isError`:
+
+```json
+{
+  "tool": "get-order",
+  "userMessage": "Where is order 123?",
+  "toolInput": { "orderId": "123" },
+  "toolResult": {
+    "isError": true,
+    "content": [{ "type": "text", "text": "The order service is unavailable. Try again in a minute." }]
+  }
+}
+```
+
+Then render it with `inspector.renderTool()` and assert on the alert text. See [Testing MCP Apps](/mcp-apps/testing) for the rest of the test plan.
+
+## Checklist
+
+- Tool handlers return `isError: true` with actionable text for failures the model or user can fix.
+- Thrown errors and upstream messages don't leak secrets or internals.
+- The View checks `isError` before reading `structuredContent`, both in the `toolresult` handler and after `callServerTool()`.
+- Every `callServerTool()` call has a `catch` for rejected requests and timeouts.
+- `openLink()`, `sendMessage()`, and `downloadFile()` results are checked for `isError`, with a fallback.
+- Cancellation clears loading state without showing an error.
+- Error results and error UI are covered by tests.
