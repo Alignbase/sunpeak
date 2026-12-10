@@ -113,6 +113,8 @@ app.onteardown = async () => {
 };
 ```
 
+The View can also ask to close itself with [`requestTeardown()`](/mcp-apps/app/requests/request-teardown), which sends `ui/notifications/request-teardown`. If the host agrees, it runs the same `ui/resource-teardown` flow, so keep all cleanup in `onteardown`.
+
 ## Host Context Updates
 
 At any point during the interactive phase, the Host may send `ui/notifications/host-context-changed` when the environment changes (theme toggle, resize, locale change). The `App` class automatically merges these updates into its internal context, which you can read via [`getHostContext()`](/mcp-apps/app/accessors/get-host-context).

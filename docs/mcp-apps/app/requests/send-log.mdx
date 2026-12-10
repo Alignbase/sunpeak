@@ -21,18 +21,25 @@ Use `sendLog` when you need structured logging that the host can capture, filter
 
 ```ts
 sendLog(
-  params: { level: string; data: string; logger?: string },
+  params: LoggingMessageNotification["params"],
 ): Promise<void>
+
+// LoggingMessageNotification["params"] from the MCP spec:
+// {
+//   level: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
+//   data: unknown;
+//   logger?: string;
+// }
 ```
 
 ## Parameters
 
 <ResponseField name="params" type="object" required>
-  <ResponseField name="level" type="string" required>
-    The log level. Common values include `"debug"`, `"info"`, `"warning"`, and `"error"`.
+  <ResponseField name="level" type="LoggingLevel" required>
+    The MCP log severity: `"debug"`, `"info"`, `"notice"`, `"warning"`, `"error"`, `"critical"`, `"alert"`, or `"emergency"`. These are the RFC 5424 syslog levels used by the core MCP logging utility. Other strings are not valid levels.
   </ResponseField>
-  <ResponseField name="data" type="string" required>
-    The log message content.
+  <ResponseField name="data" type="unknown" required>
+    The log payload. Any JSON-serializable value works: a string message or a structured object such as `{ action: "refresh", durationMs: 120 }`. Do not log secrets, tokens, or personal data.
   </ResponseField>
   <ResponseField name="logger" type="string">
     An optional logger name to identify the source of the log message. Useful when multiple components emit logs.
@@ -42,6 +49,10 @@ sendLog(
 ## Returns
 
 Returns `Promise<void>`. The method resolves when the log has been sent to the host.
+
+## Protocol
+
+`sendLog` sends the standard MCP `notifications/message` notification over the View's PostMessage transport. It is a notification, so the host does not reply and the promise does not tell you whether the log was displayed. Hosts advertise support with the `logging` host capability; check [`getHostCapabilities()`](/mcp-apps/app/accessors/get-host-capabilities) if you want to skip logging on hosts that ignore it.
 
 ## Usage
 
@@ -77,6 +88,16 @@ app.sendLog({
   level: "error",
   data: `Failed to parse response: ${error.message}`,
   logger: "DataService",
+});
+```
+
+### Structured data
+
+```ts
+app.sendLog({
+  level: "notice",
+  data: { event: "filter_changed", filters: { city: "Oslo" }, resultCount: 42 },
+  logger: "SearchView",
 });
 ```
 

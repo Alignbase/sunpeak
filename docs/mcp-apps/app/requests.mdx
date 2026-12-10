@@ -252,7 +252,11 @@ if (ctx?.availableDisplayModes?.includes(newMode)) {
 Send log messages to the host for debugging. Logs are not added to the conversation.
 
 ```ts
-sendLog(params: { level: string; data: string; logger?: string }): Promise<void>
+sendLog(params: {
+  level: LoggingLevel; // "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency"
+  data: unknown;
+  logger?: string;
+}): Promise<void>
 ```
 
 ```ts
@@ -263,7 +267,7 @@ app.sendLog({
 });
 ```
 
-## requestTeardown
+## [requestTeardown](/mcp-apps/app/requests/request-teardown)
 
 Request the host to tear down this app. The host may approve or ignore the request. If approved, the host will send the standard `ui/resource-teardown` request back to the app (triggering [`onteardown`](/mcp-apps/app/event-handlers/onteardown)) before unmounting the iframe.
 
