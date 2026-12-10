@@ -29,11 +29,11 @@ function useSendLog(): (params: SendLogParams) => void
 ### SendLogParams
 
 <ResponseField name="level" type="LogLevel" required>
-  Log level: `'debug' | 'info' | 'warning' | 'error' | 'critical'`
+  Log level: `'debug' | 'info' | 'warning' | 'error' | 'critical'`. When no host is connected, the hook logs to the browser console instead (`console.error` for `error` and `critical`, `console.warn` for `warning`, `console.debug` for `debug`, and `console.log` for `info`).
 </ResponseField>
 
 <ResponseField name="data" type="unknown" required>
-  Log data payload.
+  Log data payload. Any JSON-serializable value, such as a string or an object.
 </ResponseField>
 
 <ResponseField name="logger" type="string">

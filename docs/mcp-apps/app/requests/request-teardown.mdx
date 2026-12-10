@@ -1,0 +1,102 @@
+---
+title: "MCP Apps requestTeardown - Close an App from the View"
+sidebarTitle: "requestTeardown"
+description: "Ask the host to close an MCP App View with requestTeardown. Covers the ui/notifications/request-teardown flow, onteardown cleanup, host approval, and local testing."
+keywords: ["MCP Apps", "ChatGPT Apps", "requestTeardown", "close app", "teardown", "ui/notifications/request-teardown", "ui/resource-teardown", "lifecycle"]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+```ts
+import { App } from "@modelcontextprotocol/ext-apps";
+```
+
+## Overview
+
+`requestTeardown` asks the host to close the current View. Use it when the user finishes a task inside the app, such as clicking **Done** after confirming a booking or cancelling a flow that no longer needs to stay on screen.
+
+The View cannot unmount itself. The host decides whether to close it. If the host agrees, it sends the normal `ui/resource-teardown` request, which runs your [`onteardown`](/mcp-apps/app/event-handlers/onteardown) handler before the iframe is removed. App-initiated and host-initiated shutdowns therefore share one cleanup path.
+
+## Signature
+
+```ts
+requestTeardown(params?: {}): Promise<void>
+```
+
+## Parameters
+
+<ResponseField name="params" type="object">
+  Empty object reserved for future use. You can omit it.
+</ResponseField>
+
+## Returns
+
+Returns `Promise<void>`. The promise resolves when the notification is sent. It does not mean the host approved the request, and it does not wait for teardown.
+
+## Protocol Flow
+
+```mermaid
+sequenceDiagram
+    participant View
+    participant Host
+    View->>Host: ui/notifications/request-teardown
+    Note over Host: Host decides whether to close
+    Host->>View: ui/resource-teardown (request)
+    View->>View: onteardown saves state and cleans up
+    View-->>Host: {} (cleanup complete)
+    Note over Host: Host unmounts the iframe
+```
+
+`ui/notifications/request-teardown` is a notification, so the host sends no direct reply. If the host ignores the request, the View stays mounted and keeps working.
+
+## Usage
+
+### Done button
+
+```ts
+app.onteardown = async () => {
+  await saveDraft();
+  stopPolling();
+  return {};
+};
+
+document.querySelector("#done")?.addEventListener("click", async () => {
+  await app.requestTeardown();
+});
+```
+
+Put all cleanup in `onteardown`, not in the click handler. The host can also tear down the View on its own, for example when the conversation is closed, and the same handler runs in both cases.
+
+### Keep the UI usable if the host declines
+
+```ts
+async function finish() {
+  setStatus("Finished. You can close this view.");
+  await app.requestTeardown();
+}
+```
+
+Show a final state before you request teardown. If the host does not support app-initiated closing, the user still sees that the task is complete instead of a frozen or blank View.
+
+### Tell the model before closing
+
+If the conversation should continue after the View closes, send the outcome first with [`updateModelContext`](/mcp-apps/app/requests/update-model-context) or [`sendMessage`](/mcp-apps/app/requests/send-message), then request teardown.
+
+```ts
+await app.updateModelContext({
+  content: [{ type: "text", text: "User confirmed order #1042 for 2 seats." }],
+});
+await app.requestTeardown();
+```
+
+## Testing Locally
+
+The sunpeak inspector receives `ui/notifications/request-teardown` and logs it, but it keeps the View mounted so you can keep inspecting it. Test the `onteardown` cleanup itself with unit tests, and confirm the close behavior in each real host with [live tests](/testing/live).
+
+## Related
+
+- [`onteardown`](/mcp-apps/app/event-handlers/onteardown) -- cleanup handler that runs before unmount
+- [`useRequestTeardown`](/app-framework/hooks/use-request-teardown) -- sunpeak React hook that wraps this method
+- [`useTeardown`](/app-framework/hooks/use-teardown) -- sunpeak React hook for cleanup
+- [Lifecycle](/mcp-apps/lifecycle) -- connection, initialization, and teardown flow
+- [Requests](/mcp-apps/app/requests) -- all View-to-host request methods

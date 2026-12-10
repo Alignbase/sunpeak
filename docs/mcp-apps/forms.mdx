@@ -1,0 +1,300 @@
+---
+title: 'MCP App Forms: Collect and Submit User Input'
+sidebarTitle: 'Forms and User Input'
+description: 'Build forms in MCP Apps for ChatGPT and Claude. Prefill fields from tool input, validate in the View, submit with an app-only tool through callServerTool, handle field errors, tell the model what happened, and choose between an MCP App form and MCP elicitation.'
+keywords:
+  [
+    'MCP App form',
+    'MCP Apps user input',
+    'ChatGPT App form',
+    'Claude App form',
+    'callServerTool form submit',
+    'app-only tool',
+    'MCP elicitation vs MCP App',
+    'MCP form validation',
+    'updateModelContext form',
+    'sendMessage MCP App',
+  ]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+Forms are one of the most common reasons to build an MCP App instead of a plain tool. The model can fill in a draft, but the user often needs to review it, fix a field, and confirm before anything is saved. This guide covers the full round trip: prefill, validate, submit, report errors, and tell the model the outcome.
+
+## The Form Round Trip
+
+```mermaid
+sequenceDiagram
+    participant Model
+    participant Host
+    participant View
+    participant Server
+    Model->>Host: tools/call draft-booking (draft values)
+    Host->>View: ui/notifications/tool-input + tool-result
+    Note over View: User edits and clicks Submit
+    View->>Host: tools/call submit-booking (via callServerTool)
+    Host->>Server: tools/call submit-booking
+    Server-->>Host: CallToolResult (success or isError)
+    Host-->>View: CallToolResult
+    View->>Host: ui/update-model-context (outcome)
+```
+
+Use two tools:
+
+| Tool | Visibility | Job |
+| --- | --- | --- |
+| A model-facing tool, such as `draft-booking` | `["model", "app"]` (default) | Opens the View and returns the draft values. It does not save anything. |
+| An app-only tool, such as `submit-booking` | `["app"]` | Validates and saves what the user confirmed. The model cannot call it. |
+
+Keeping the write in an app-only tool means the model cannot skip the form and submit on the user's behalf. The user's click is the only path to the write.
+
+## Define the Tools
+
+```ts
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { z } from "zod";
+
+const bookingFields = z.object({
+  name: z.string().min(1).describe("Guest name"),
+  date: z.iso.date().describe("Arrival date in YYYY-MM-DD format"),
+  guests: z.int().min(1).max(8).describe("Number of guests, 1 to 8"),
+});
+
+registerAppTool(
+  server,
+  "draft-booking",
+  {
+    title: "Draft Booking",
+    description: "Open a booking form prefilled with the details the user gave. Does not book anything.",
+    inputSchema: bookingFields.partial(),
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: "ui://booking/form.html" } },
+  },
+  async (draft) => ({
+    content: [{ type: "text", text: "Opened the booking form for the user to review." }],
+    structuredContent: { draft },
+  }),
+);
+
+registerAppTool(
+  server,
+  "submit-booking",
+  {
+    title: "Submit Booking",
+    description: "Save a booking the user confirmed in the form.",
+    inputSchema: bookingFields,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    _meta: { ui: { resourceUri: "ui://booking/form.html", visibility: ["app"] } },
+  },
+  async (booking) => {
+    const result = await saveBooking(booking);
+    if (!result.ok) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: result.message }],
+        structuredContent: { fieldErrors: result.fieldErrors },
+      };
+    }
+    return {
+      content: [{ type: "text", text: `Booked ${booking.guests} guests on ${booking.date}.` }],
+      structuredContent: { bookingId: result.id },
+    };
+  },
+);
+```
+
+Notes:
+
+- The draft tool's input schema is `.partial()` because the model may know only some fields. The submit tool's schema is strict because it guards the write.
+- The server must validate again even if the View validates. The View runs in the user's browser, so treat its arguments like any other client input.
+- `z.int()` keeps the field an integer in the generated JSON Schema. See [Tool Input and Output Schemas](/mcp-apps/server/tool-schemas).
+- `isError` results skip `outputSchema` validation, so the error shape does not have to match the success shape. See [Error Handling](/mcp-apps/error-handling).
+
+## Prefill From Tool Input
+
+The model's arguments arrive in `ui/notifications/tool-input`, and the draft tool's result arrives in `ui/notifications/tool-result`. Prefill from whichever you use, but only once. If you reset the form on every notification, a late notification can overwrite what the user already typed.
+
+```ts
+import { App } from "@modelcontextprotocol/ext-apps";
+
+const app = new App({ name: "BookingForm", version: "1.0.0" });
+let prefilled = false;
+
+app.ontoolinput = ({ arguments: draft }) => {
+  if (prefilled || !draft) return;
+  prefilled = true;
+  form.name.value = String(draft.name ?? "");
+  form.date.value = String(draft.date ?? "");
+  form.guests.value = String(draft.guests ?? 1);
+};
+
+await app.connect();
+```
+
+To show fields filling in while the model is still writing its arguments, render [`ontoolinputpartial`](/mcp-apps/app/event-handlers/ontoolinputpartial) values as a read-only preview, and make the form editable only after the final `ontoolinput`.
+
+## Validate and Submit
+
+Validate in the View for fast feedback, disable the submit button while the request is in flight, and handle both failure channels: `isError` results and rejected promises.
+
+```ts
+// form, submitButton, showFieldErrors, showFormError, and showConfirmation are your own View code.
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const parsed = bookingFields.safeParse({
+    name: form.name.value,
+    date: form.date.value,
+    guests: Number(form.guests.value),
+  });
+  if (!parsed.success) {
+    showFieldErrors(z.flattenError(parsed.error).fieldErrors);
+    return;
+  }
+
+  submitButton.disabled = true;
+  let result;
+  try {
+    result = await app.callServerTool({
+      name: "submit-booking",
+      arguments: parsed.data,
+    });
+  } catch {
+    // Timeout or lost connection: the booking may or may not have been saved.
+    showFormError("Could not reach the server. Check your bookings before trying again.");
+    submitButton.disabled = false;
+    return;
+  }
+
+  if (result.isError) {
+    const text = result.content.flatMap((c) => (c.type === "text" ? [c.text] : []))[0];
+    showFieldErrors(result.structuredContent?.fieldErrors ?? {});
+    showFormError(text ?? "Booking failed.");
+    submitButton.disabled = false;
+    return;
+  }
+
+  // Saved. Keep the button disabled so the user can't book twice.
+  showConfirmation(result.structuredContent);
+  try {
+    await app.updateModelContext({
+      content: [{ type: "text", text: `User booked ${parsed.data.guests} guests on ${parsed.data.date}.` }],
+    });
+  } catch {
+    // The booking succeeded; a host that rejects the context update shouldn't change that.
+  }
+});
+```
+
+Check `app.getHostCapabilities()?.serverTools` before showing an enabled submit button. A host without that capability cannot proxy `callServerTool`, so show the draft read-only and ask the user to confirm in chat instead.
+
+## Tell the Model What Happened
+
+The model does not see what the user typed or whether the submit worked unless the View tells it. Choose based on whether the model should respond now:
+
+| Method | Model sees it | Use it when |
+| --- | --- | --- |
+| [`updateModelContext`](/mcp-apps/app/requests/update-model-context) | On the next turn. No new response is triggered. | The form was saved and the conversation can continue whenever the user writes next. This is the default for most forms. |
+| [`sendMessage`](/mcp-apps/app/requests/send-message) | Right away, as a user message that triggers a model response. | The submission is a step in a larger task and the model should act next, such as "Booked. Now find a restaurant nearby." |
+
+Each `updateModelContext` call replaces the previous one, so send the full current outcome, not a diff. Never include secrets or payment details in either message: both go to the model.
+
+## The Same Form With sunpeak Hooks
+
+In a sunpeak project, the tool files hold the schemas and handlers, and the resource uses hooks:
+
+```tsx
+// src/resources/booking/booking.tsx
+import { useState } from 'react';
+import { useToolData, useCallServerTool, useUpdateModelContext } from 'sunpeak';
+
+type Draft = { name?: string; date?: string; guests?: number };
+
+export function BookingResource() {
+  const { output, isLoading } = useToolData<Draft, { draft: Draft }>();
+  const callServerTool = useCallServerTool();
+  const updateModelContext = useUpdateModelContext();
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [message, setMessage] = useState('');
+
+  if (isLoading || !output) return <p>Loading form...</p>;
+
+  // BookingFields is your own form component.
+  return (
+    <BookingFields
+      key={JSON.stringify(output.draft)}
+      initial={output.draft}
+      disabled={status === 'saving' || status === 'saved'}
+      error={status === 'error' ? message : undefined}
+      onSubmit={async (booking) => {
+        setStatus('saving');
+        let result;
+        try {
+          result = await callServerTool({ name: 'submit-booking', arguments: booking });
+        } catch {
+          setStatus('error');
+          setMessage('Could not reach the server. Check your bookings before trying again.');
+          return;
+        }
+        if (!result || result.isError) {
+          setStatus('error');
+          setMessage(result?.content?.find((c) => c.type === 'text')?.text ?? 'Booking failed.');
+          return;
+        }
+        setStatus('saved');
+        updateModelContext({
+          content: [{ type: 'text', text: `User booked ${booking.guests} guests on ${booking.date}.` }],
+        }).catch(() => {
+          // The booking succeeded even if the host rejects the context update.
+        });
+      }}
+    />
+  );
+}
+```
+
+Set `_meta: { ui: { visibility: ['app'] } }` in `src/tools/submit-booking.ts` to make the submit tool app-only. See [Tool Files](/app-framework/tools/tool-file).
+
+## Keep Unsaved Input
+
+Hosts can recreate the iframe, for example after a display mode change or when the user scrolls back to an earlier message. Without help, a half-filled form is lost.
+
+- Save drafts in [`onteardown`](/mcp-apps/app/event-handlers/onteardown) through an app-only tool if they must survive across devices.
+- For in-conversation drafts, sunpeak's [`useAppState`](/app-framework/hooks/use-app-state) keeps state and shares it with the model.
+- Browser storage works only as a best-effort fallback. See [State Persistence](/mcp-apps/state-persistence).
+
+## MCP App Form or MCP Elicitation?
+
+Core MCP also has [elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation): a server asks the client to collect input in the middle of a tool call, and the client renders its own form. In protocol version 2026-07-28, the tool returns `resultType: "input_required"` and the client retries the call with the user's answers ([Multi Round-Trip Requests](/mcp-apps/mcp/2026-07-28#server-to-client-requests-use-mrtr)). Earlier versions send a separate `elicitation/create` request.
+
+| | MCP App form | MCP elicitation (form mode) |
+| --- | --- | --- |
+| Who renders the UI | Your View, with your layout and components | The client, from a flat JSON Schema |
+| Field types | Anything you can build in HTML | Flat objects of primitive fields: strings, numbers, booleans, and single- or multi-select enums |
+| When it appears | When a UI tool is called, then stays in the conversation | Pauses the tool call until the user answers |
+| Model involvement | Model can prefill, and you choose what it sees afterward | The answer goes to the server, which decides what the tool result says |
+| Good for | Rich editing, previews, multi-step input, review before save | A quick confirmation or a missing value during a tool call |
+
+Elicitation is for short questions that the server needs before it can finish. An MCP App form is for anything the user should see, edit, and confirm. Elicitation's URL mode sends the user to a page you host instead, which suits sensitive flows. Don't use either form to collect passwords, API keys, or payment card numbers in plain fields. Use OAuth for credentials (see [Authorization](/mcp-apps/mcp/authorization)), and hand payments to the host or a hosted checkout opened with [`openLink`](/mcp-apps/app/requests/open-link).
+
+## Accessibility Checklist
+
+- Give every input a `<label>`, and connect error text with `aria-describedby`.
+- Move focus to the first invalid field after a failed submit.
+- Announce success and failure in an `aria-live="polite"` region.
+- Keep the submit button reachable by keyboard, and keep it visible in the host's inline height.
+
+See [Accessibility](/mcp-apps/accessibility) for host-specific details.
+
+## Test the Form
+
+- **Unit tests:** call the submit tool handler directly with valid input, input that fails validation, and an upstream failure.
+- **Inspector:** add [simulations](/testing/simulations) for an empty draft, a full draft, and a draft with invalid values. Mock `submit-booking` with `serverTools`, including a `when` match that returns `isError: true`, so you can see the error UI without a backend.
+- **E2E:** use `inspector.renderTool('draft-booking')` from [`sunpeak/test`](/testing/e2e), fill the fields inside the app frame, submit, and assert on the confirmation or error text.
+
+## Related
+
+- [App-only tools](/mcp-apps/patterns#use-app-only-tools-for-ui-interactions)
+- [`callServerTool`](/mcp-apps/app/requests/call-server-tool)
+- [Tool Results and Model Context](/mcp-apps/server/tool-results-model-context)
+- [Error Handling](/mcp-apps/error-handling)
+- [Tool `_meta.ui` reference](/mcp-apps/server/tool-meta)
