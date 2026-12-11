@@ -18,14 +18,14 @@
     "clsx": "^2.1.1",
     "embla-carousel-react": "^8.6.0",
     "embla-carousel-wheel-gestures": "^8.1.0",
-    "mapbox-gl": "^3.36.0",
+    "mapbox-gl": "^3.36.1",
     "sunpeak": "workspace:*",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
-    "@rolldown/pluginutils": "^1.1.1",
+    "@rolldown/pluginutils": "^1.1.2",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -39,7 +39,7 @@
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "^5.1.2"
   }
 }

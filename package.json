@@ -1,6 +1,6 @@
 {
   "private": true,
-  "packageManager": "pnpm@11.29.0",
+  "packageManager": "pnpm@11.29.1",
   "scripts": {
     "validate": "pnpm --filter sunpeak validate"
   }
