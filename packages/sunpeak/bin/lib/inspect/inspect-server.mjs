@@ -9,3 +9,4 @@
  *   await inspectServer({ server: 'http://localhost:8000/mcp', port: 3000 });
  */
 export { inspectServer } from '../../commands/inspect.mjs';
+export { injectDocumentBridge } from '../sandbox-document.mjs';

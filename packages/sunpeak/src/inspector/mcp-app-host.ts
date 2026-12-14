@@ -1,3 +1,4 @@
+import { SandboxTransport } from './sandbox-transport';
 import {
   AppBridge,
   PostMessageTransport,
@@ -78,8 +79,9 @@ export class McpAppHost {
   private options: McpAppHostOptions;
   private _initialized = false;
   private _contentWindow: Window | null = null;
+  private sandboxTransport?: SandboxTransport;
+  private pendingFence?: { id: number; finish: () => void };
   private _fenceId = 0;
-  private _fenceCleanup: (() => void) | null = null;
   private _prevDisplayMode: string | undefined;
   private _pendingToolInput: McpUiToolInputNotification['params'] | null = null;
   private _pendingToolResult: McpUiToolResultNotification['params'] | null = null;
@@ -94,6 +96,11 @@ export class McpAppHost {
     this.bridge = new AppBridge(null, hostInfo, hostCapabilities, {
       hostContext: options.hostContext,
     });
+
+    this.bridge.onerror = (error) => console.error('[MCP App]', error.message);
+    this.bridge.onclose = () => {
+      this._initialized = false;
+    };
 
     this.bridge.oninitialized = () => {
       this._initialized = true;
@@ -301,7 +308,7 @@ export class McpAppHost {
   /**
    * Connect to an iframe's contentWindow.
    */
-  async connectToIframe(contentWindow: Window): Promise<void> {
+  async connectToIframe(contentWindow: Window, proxyOrigin?: string): Promise<void> {
     // Clean up previous listener if reconnecting
     if (this._messageListener) {
       window.removeEventListener('message', this._messageListener);
@@ -309,12 +316,11 @@ export class McpAppHost {
 
     this._contentWindow = contentWindow;
 
-    // Log incoming MCP protocol messages from the app (skip sunpeak internals)
-    this._messageListener = (event: MessageEvent) => {
-      if (event.source !== contentWindow) return;
-      const data = event.data;
-      if (!data || typeof data !== 'object') return;
-      const method: string | undefined = data.method;
+    const observe = (data: { method?: string; id?: unknown; params?: Record<string, unknown> }) => {
+      const method = typeof data.method === 'string' ? data.method : undefined;
+      if (method === 'sunpeak/fence-ack' && this.pendingFence?.id === data.params?.fenceId) {
+        this.pendingFence?.finish();
+      }
       // Skip sunpeak-internal and sandbox infrastructure messages
       if (method?.startsWith('sunpeak/') || method === 'ui/notifications/sandbox-proxy-ready')
         return;
@@ -326,6 +332,26 @@ export class McpAppHost {
         'color:#93c5fd',
         data
       );
+    };
+    if (!proxyOrigin && this.options.onSandboxReady) {
+      const frame = Array.from(document.querySelectorAll('iframe')).find(
+        (candidate) => candidate.contentWindow === contentWindow
+      );
+      if (!frame) throw new Error('Pass the sandbox proxy origin to connectToIframe().');
+      proxyOrigin =
+        frame.hasAttribute('srcdoc') || !frame.getAttribute('src')
+          ? window.location.origin
+          : new URL(frame.src).origin;
+    }
+    if (proxyOrigin) {
+      this.sandboxTransport = new SandboxTransport(contentWindow, proxyOrigin, observe);
+      await this.bridge.connect(this.sandboxTransport);
+      return;
+    }
+
+    this._messageListener = (event: MessageEvent) => {
+      if (event.source === contentWindow && event.data && typeof event.data === 'object')
+        observe(event.data);
     };
     window.addEventListener('message', this._messageListener);
 
@@ -345,44 +371,20 @@ export class McpAppHost {
    * Returns immediately if the iframe is not connected.
    */
   waitForPaint(): Promise<void> {
-    const win = this._contentWindow;
-    if (!win) return Promise.resolve();
-
-    // Cancel any previous pending fence
-    this._fenceCleanup?.();
-
+    if (!this._contentWindow) return Promise.resolve();
+    this.pendingFence?.finish();
     const id = ++this._fenceId;
-
     return new Promise<void>((resolve) => {
-      const handler = (event: MessageEvent) => {
-        if (event.source !== win) return;
-        if (event.data?.method === 'sunpeak/fence-ack' && event.data.params?.fenceId === id) {
-          cleanup();
-          resolve();
-        }
-      };
-
-      const cleanup = () => {
-        window.removeEventListener('message', handler);
-        if (this._fenceCleanup === cleanup) {
-          this._fenceCleanup = null;
-        }
-      };
-
-      this._fenceCleanup = cleanup;
-      window.addEventListener('message', handler);
-
-      try {
-        // Format as a valid JSON-RPC 2.0 notification so the SDK's
-        // PostMessageTransport parses it without error. Unknown notification
-        // methods are silently ignored by the bridge.
-        const fenceMsg = { jsonrpc: '2.0', method: 'sunpeak/fence', params: { fenceId: id } };
-        win.postMessage(fenceMsg, '*');
-      } catch {
-        // Detached or cross-origin window
-        cleanup();
+      const finish = () => {
+        clearTimeout(timer);
+        this.pendingFence = undefined;
         resolve();
-      }
+      };
+      // A navigation or a resource without a fence responder must not stall a
+      // display-mode change. Put the fallback on the host, which survives both.
+      const timer = setTimeout(finish, 150);
+      this.pendingFence = { id, finish };
+      this.sendRawMessage({ jsonrpc: '2.0', method: 'sunpeak/fence', params: { fenceId: id } });
     });
   }
 
@@ -491,7 +493,7 @@ export class McpAppHost {
    * Send HTML resource to the sandbox proxy for secure loading.
    * Used in the double-iframe architecture after the proxy signals readiness.
    */
-  sendSandboxResourceReady(params: { html: string; sandbox?: string }): void {
+  sendSandboxResourceReady(params: { html: string; sandbox?: string; allow?: string }): void {
     this.bridge.sendSandboxResourceReady(params);
   }
 
@@ -499,6 +501,10 @@ export class McpAppHost {
    * Send a custom message to the connected iframe (for sandbox proxy commands).
    */
   sendRawMessage(data: unknown): void {
+    if (this.sandboxTransport) {
+      this.sandboxTransport.sendRaw(data);
+      return;
+    }
     const win = this._contentWindow;
     if (!win) return;
     try {
@@ -516,8 +522,7 @@ export class McpAppHost {
       window.removeEventListener('message', this._messageListener);
       this._messageListener = null;
     }
-    this._fenceCleanup?.();
-    this._fenceCleanup = null;
+    this.pendingFence?.finish();
     try {
       if (this._initialized) {
         await this.bridge.teardownResource({});
@@ -546,7 +551,7 @@ export class McpAppHost {
     if (!win) return;
 
     try {
-      win.postMessage({ jsonrpc: '2.0', method: 'sunpeak/injectState', params: { state } }, '*');
+      this.sendRawMessage({ jsonrpc: '2.0', method: 'sunpeak/injectState', params: { state } });
     } catch {
       // Detached or cross-origin window - ignore
     }

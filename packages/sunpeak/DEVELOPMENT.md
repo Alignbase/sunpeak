@@ -69,7 +69,7 @@ Once the app is connected, send the name of a tool simulation, like `show carous
 
 ## Deployment
 
-On pushes to `main`, Github Actions automatically increments the version number and creates the git tag.
+When a push to `main` changes the version in `packages/sunpeak/package.json`, GitHub Actions tags the pushed commit with that exact version. Other pushes that trigger the release job get an automatic patch bump.
 
 To deploy to npm, create a release in Github and Github Actions will automatically deploy to npm.
 

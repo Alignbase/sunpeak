@@ -68,7 +68,7 @@ describe('IframeResource', () => {
 
     const iframe = screen.getByTitle('Resource Preview') as HTMLIFrameElement;
     expect(iframe.getAttribute('sandbox')).toBe(
-      'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
+      'allow-scripts allow-same-origin allow-forms allow-popups'
     );
   });
 
@@ -338,7 +338,7 @@ describe('IframeResource Security', () => {
       expect(sandbox).toContain('allow-same-origin');
       expect(sandbox).toContain('allow-forms');
       expect(sandbox).toContain('allow-popups');
-      expect(sandbox).toContain('allow-popups-to-escape-sandbox');
+      expect(sandbox).not.toContain('allow-popups-to-escape-sandbox');
       expect(sandbox).not.toContain('allow-top-navigation');
     });
 

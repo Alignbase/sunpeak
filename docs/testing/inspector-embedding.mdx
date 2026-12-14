@@ -128,12 +128,30 @@ real MCP server. Forward `onCallTool` to the server. Clicking **Run** in the
 sidebar hits the real server and renders the real result.
 
 ```tsx
+import type { Resource } from '@modelcontextprotocol/client';
+import type { McpUiResourceMeta } from 'sunpeak';
+
+async function readAppResource(resource: Resource) {
+  const { contents } = await mcpClient.readResource({ uri: resource.uri });
+  const content = contents[0];
+  if (typeof content?.text !== 'string') throw new Error('Expected an HTML resource');
+
+  const listedUi = resource._meta?.ui as McpUiResourceMeta | undefined;
+  const readUi = content._meta?.ui as McpUiResourceMeta | undefined;
+  return {
+    uri: resource.uri,
+    html: content.text,
+    _meta: {
+      ...resource._meta,
+      ...content._meta,
+      ui: { ...listedUi, ...readUi },
+    },
+  };
+}
+
 const tools = await mcpClient.listTools();
 const resources = await Promise.all(
-  (await mcpClient.listResources()).resources.map(async (r) => ({
-    uri: r.uri,
-    html: (await mcpClient.readResource({ uri: r.uri })).contents[0].text,
-  })),
+  (await mcpClient.listResources()).resources.map(readAppResource),
 );
 
 <Inspector
@@ -295,8 +313,8 @@ reconnects to the new server without rerunning the original command.
 
 ## Building `app` from MCP calls
 
-If your app already has an MCP SDK `Client`, build the `app` object from
-`listTools` + `listResources`:
+Use the `readAppResource` helper in the [live MCP server example](#live-mcp-server)
+to preserve the resource's CSP and permission declarations alongside its HTML.
 
 ```ts
 const [tools, resources] = await Promise.all([
@@ -304,12 +322,7 @@ const [tools, resources] = await Promise.all([
   mcpClient.listResources(),
 ]);
 
-const resolvedResources = await Promise.all(
-  resources.resources.map(async (r) => ({
-    uri: r.uri,
-    html: (await mcpClient.readResource({ uri: r.uri })).contents[0].text,
-  })),
-);
+const resolvedResources = await Promise.all(resources.resources.map(readAppResource));
 
 const app = {
   name: 'My App',
@@ -385,8 +398,8 @@ point the Inspector at it:
 />
 ```
 
-The file is ~7KB, fully static, and reads its configuration from URL query
-params at runtime. One copy serves all your users.
+Replace the hosted file whenever you upgrade the Inspector. The Inspector
+checks the proxy protocol before it sends the resource or any tool data.
 
 ### 2. `srcdoc` fallback (zero deployment)
 
@@ -403,17 +416,34 @@ they shape what's safe to put in your `app` prop and how you set up the
 sandbox.
 
 <Warning>
-The `srcdoc` fallback is **not safe for untrusted resource HTML**. When
-`sandboxUrl` is omitted, the Inspector wraps the resource in a same-origin
-sandboxed iframe. The `allow-same-origin` flag combined with `srcdoc`
-means scripts inside the resource run in your host page's origin and can
-reach `window.parent.parent`, read cookies for that origin, and walk the
-DOM. Use srcdoc only for resources you fully control (your own HTML, your
-own SDK builds). For anything else — anything that came from a user or
-through a network boundary — serve the static
-`sandbox-proxy.html` from a separate origin (a subdomain you own) and
-pass it via `sandboxUrl`.
+Use the same-origin `srcdoc` fallback for trusted local previews. For untrusted
+resources, host `sandbox-proxy.html` on a separate origin you control and pass
+its URL via `sandboxUrl`.
 </Warning>
+
+When using `McpAppHost` directly with the sandbox proxy, pass its configured
+origin to `connectToIframe(iframe.contentWindow, proxyOrigin)`. If you supply
+`onSandboxReady` and omit the origin, the host reads it from the owning iframe
+in the current document. Pass the origin explicitly for an iframe in a shadow root.
+
+### Custom resource URLs
+
+The CLI and `app.resources[].html` install the document bridge automatically.
+If you serve HTML directly to the low-level `<IframeResource src={url} />`,
+install the bridge before the app's scripts. For a Node HTTP handler, the
+package exports a helper that reads the document key from the request URL.
+
+```ts
+import { injectDocumentBridge } from 'sunpeak/inspect';
+
+return new Response(injectDocumentBridge(html, new URL(request.url)), {
+  headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' },
+});
+```
+
+For static HTML, pass the document string through `app.resources[].html`.
+An uninstrumented URL can display a page, but tool access requires the
+document bridge.
 
 ### Trust boundaries
 
@@ -429,10 +459,12 @@ pass it via `sandboxUrl`.
   resource can still show phishing UI to its own users, link out to
   malicious URLs, etc. If you're rendering content from one user to
   another, treat it like any other UGC.
-- **`html`-mode resources don't get a sunpeak-supplied Content-Security
-  Policy.** Production builds via `scriptSrc` get a strict CSP `<meta>`
-  injected. If you want a CSP on your `html`-mode resources, include one
-  in the document yourself.
+- The Inspector applies the resource's declared `connectDomains` and
+  `frameDomains`. The defaults allow connections to self and block nested
+  frames. You can include a stricter CSP in the resource HTML.
+- The proxy binds each tool session to one sandboxed document. Navigating
+  the resource closes its connection. Mount a new Inspector resource to start
+  a new session.
 - **`onCallTool` receives user-edited arguments.** The user can edit the
   Tool Input JSON in the sidebar and click Run. The arguments handed to
   your callback come straight from that textarea — anyone with access to

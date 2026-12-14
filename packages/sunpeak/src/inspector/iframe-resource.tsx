@@ -1,3 +1,4 @@
+import { resourceNetworkPolicy } from '../../bin/lib/resource-network-policy.mjs';
 import * as React from 'react';
 import { useEffect, useRef, useMemo, useCallback } from 'react';
 import { McpAppHost, type McpAppHostOptions } from './mcp-app-host';
@@ -140,20 +141,6 @@ function generateCSP(csp: ResourceCSP | undefined, scriptSrc: string): string {
     // Invalid URL, skip
   }
 
-  // frame-src: default to 'none', but allow declared frame domains
-  const frameSources = new Set<string>();
-  if (csp?.frameDomains) {
-    for (const domain of csp.frameDomains) {
-      if (isValidCspSource(domain)) {
-        frameSources.add(domain);
-      } else {
-        console.warn('[IframeResource] Ignoring invalid CSP frame domain:', domain);
-      }
-    }
-  }
-  const frameSrc =
-    frameSources.size > 0 ? `frame-src ${Array.from(frameSources).join(' ')}` : "frame-src 'none'";
-
   // base-uri: default to 'self', but allow declared base-uri domains
   const baseSources = new Set<string>(["'self'"]);
   if (csp?.baseUriDomains) {
@@ -170,24 +157,11 @@ function generateCSP(csp: ResourceCSP | undefined, scriptSrc: string): string {
     "default-src 'none'",
     `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${scriptOrigin}`.trim(),
     `style-src 'self' 'unsafe-inline' ${scriptOrigin}`.trim(),
-    frameSrc,
+    resourceNetworkPolicy(csp, scriptOrigin),
     "object-src 'none'",
     "form-action 'none'",
     `base-uri ${Array.from(baseSources).join(' ')}`,
   ];
-
-  const connectSources = new Set<string>(["'self'"]);
-  if (scriptOrigin) connectSources.add(scriptOrigin);
-  if (csp?.connectDomains) {
-    for (const domain of csp.connectDomains) {
-      if (isValidCspSource(domain)) {
-        connectSources.add(domain);
-      } else {
-        console.warn('[IframeResource] Ignoring invalid CSP connect domain:', domain);
-      }
-    }
-  }
-  directives.push(`connect-src ${Array.from(connectSources).join(' ')}`);
 
   const resourceSources = new Set<string>(["'self'", 'data:', 'blob:']);
   if (scriptOrigin) resourceSources.add(scriptOrigin);
@@ -539,11 +513,16 @@ export function IframeResource({
             const platformScriptStr = injectOpenAIRuntimeRef.current
               ? MOCK_OPENAI_RUNTIME_SCRIPT
               : undefined;
-            const finalHtml = injectInfraScripts(currentHtml, platformScriptStr);
+            const networkPolicy = escapeHtml(resourceNetworkPolicy(cspRef.current));
+            const policyTag = `<meta http-equiv="Content-Security-Policy" content="${networkPolicy}">`;
+            const finalHtml = injectInfraScripts(currentHtml, platformScriptStr).replace(
+              /^(\s*<!doctype\s+html[^>]*>)?/i,
+              (doctype) => doctype + policyTag
+            );
             currentHost.sendSandboxResourceReady({
               html: finalHtml,
-              sandbox:
-                'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox',
+              sandbox: 'allow-scripts allow-forms allow-popups',
+              allow: buildIframeAllow(permissionsRef.current),
             });
             if (iframeRef.current) {
               iframeRef.current.style.opacity = '1';
@@ -569,8 +548,8 @@ export function IframeResource({
 
             currentHost.sendSandboxResourceReady({
               html: appHtml,
-              sandbox:
-                'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox',
+              sandbox: 'allow-scripts allow-forms allow-popups',
+              allow: buildIframeAllow(permissionsRef.current),
             });
 
             // Fade in the outer iframe
@@ -616,7 +595,10 @@ export function IframeResource({
     (node: HTMLIFrameElement | null) => {
       iframeRef.current = node;
       if (node?.contentWindow) {
-        host.connectToIframe(node.contentWindow);
+        const proxyOrigin = node.getAttribute('src')
+          ? new URL(node.src, window.location.href).origin
+          : window.location.origin;
+        host.connectToIframe(node.contentWindow, proxyOrigin);
       }
     },
     [host]
@@ -814,7 +796,7 @@ export function IframeResource({
         onLoad={handleLoad}
         style={iframeStyle}
         title="Resource Preview"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
         allow={allowAttribute}
         src={sandboxSrc ?? undefined}
         srcDoc={sandboxSrc ? undefined : proxyHtml}

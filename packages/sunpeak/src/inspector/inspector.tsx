@@ -1642,6 +1642,7 @@ export function Inspector({
         <IframeResource
           key={`${state.activeHost}-${state.selectedSimulationName}-html`}
           html={state.resourceHtml}
+          csp={state.csp}
           hostContext={hostContext}
           toolInput={state.toolInput}
           toolResult={state.effectiveToolResult}

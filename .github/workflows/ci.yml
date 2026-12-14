@@ -42,12 +42,24 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Bump version and tag
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
+          set -euo pipefail
+          previous_version=$(git show "${BEFORE_SHA}:packages/sunpeak/package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+          version=$(node -p "require('./packages/sunpeak/package.json').version")
+          if [[ "$version" != "$previous_version" ]]; then
+            git push origin "HEAD:refs/tags/v$version"
+            exit 0
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           cd packages/sunpeak
@@ -56,6 +68,4 @@ jobs:
           cd ../..
           git add packages/sunpeak/package.json
           git commit -m "chore: bump version to $NEW_VERSION [skip ci]"
-          git tag "v$NEW_VERSION"
-          git push origin main
-          git push origin "v$NEW_VERSION"
+          git push --atomic origin HEAD:refs/heads/main "HEAD:refs/tags/v$NEW_VERSION"

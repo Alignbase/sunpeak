@@ -29,6 +29,8 @@ import { OAuthProtectedResourceMetadataSchema } from '@modelcontextprotocol/core
 import { getPort } from '../lib/get-port.mjs';
 import { getMcpClientOptions } from '../lib/mcp-client-options.mjs';
 import { startSandboxServer } from '../lib/sandbox-server.mjs';
+import { resourceNetworkPolicy } from '../lib/resource-network-policy.mjs';
+import { injectDocumentBridge } from '../lib/sandbox-document.mjs';
 import { getDevOverlayScript } from '../lib/dev-overlay.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1387,6 +1389,17 @@ function defaultLiveMcpServerUrl(serverUrl) {
   }
 }
 
+async function listResourcesByUri(client, options) {
+  let resources = [];
+  try {
+    const result = await client.listResources(undefined, options);
+    resources = result.resources || [];
+  } catch {
+    // Resource listing is optional.
+  }
+  return new Map(resources.map(resource => [resource.uri, resource]));
+}
+
 /**
  * Discover tools and resources from the MCP server and build Simulation objects.
  * @param {import('@modelcontextprotocol/client').Client} client
@@ -1395,20 +1408,7 @@ function defaultLiveMcpServerUrl(serverUrl) {
 async function discoverSimulations(client) {
   const { tools } = await client.listTools();
 
-  // Try to list resources (server may not support them)
-  let resources = [];
-  try {
-    const result = await client.listResources();
-    resources = result.resources || [];
-  } catch {
-    // Server doesn't support resources — that's fine
-  }
-
-  // Build resource URI map
-  const resourceByUri = new Map();
-  for (const resource of resources) {
-    resourceByUri.set(resource.uri, resource);
-  }
+  const resourceByUri = await listResourcesByUri(client);
 
   const simulations = {};
 
@@ -3583,8 +3583,16 @@ function sunpeakInspectEndpointsPlugin(getClient, setClient, pluginOpts = {}) {
         }
 
         try {
-          const client = getClient();
-          const result = await withMcpRequestTimeout(client.readResource({ uri }));
+          let client = getClient();
+          const read = () => withMcpRequestTimeout(client.readResource({ uri }));
+          let result;
+          try {
+            result = await read();
+          } catch (error) {
+            if (!isDeadSession(error) || !(await tryReconnect())) throw error;
+            client = getClient();
+            result = await read();
+          }
           const content = result.contents?.[0];
           if (!content) {
             res.writeHead(404);
@@ -3592,15 +3600,18 @@ function sunpeakInspectEndpointsPlugin(getClient, setClient, pluginOpts = {}) {
             return;
           }
 
-          const mimeType = sanitizeMimeType(content.mimeType);
+          const mimeType = sanitizeMimeType(content.mimeType).toLowerCase();
+          const csp = content._meta?.ui?.csp ??
+            (await listResourcesByUri(client, { timeout: getMcpRequestTimeoutMs() || undefined })).get(uri)?._meta?.ui?.csp;
           res.writeHead(200, {
             'Content-Type': `${mimeType}; charset=utf-8`,
             'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': RESOURCE_SANDBOX_CSP,
+            'Content-Security-Policy': RESOURCE_SANDBOX_CSP + '; ' + resourceNetworkPolicy(csp),
+            'Cache-Control': 'no-store',
           });
-          if (typeof content.text === 'string') {
+          if (typeof content.text === 'string' || (mimeType === 'text/html' && content.blob)) {
             const stripOverlay = url.searchParams.get('devOverlay') === 'false';
-            let text = content.text;
+            let text = content.text ?? Buffer.from(content.blob, 'base64').toString('utf8');
             if (stripOverlay) {
               // Strip dev overlay (e.g., for e2e tests)
               text = text.replace(
@@ -3617,32 +3628,13 @@ function sunpeakInspectEndpointsPlugin(getClient, setClient, pluginOpts = {}) {
               // _meta._sunpeak.requestTimeMs on the PostMessage tool-result notification).
               text = text.replace('</body>', `${getDevOverlayScript(Date.now(), null)}\n</body>`);
             }
-            res.end(text);
+            res.end(mimeType === 'text/html' ? injectDocumentBridge(text, url) : text);
           } else if (content.blob) {
             res.end(Buffer.from(content.blob, 'base64'));
           } else {
             res.end('');
           }
         } catch (err) {
-          // Try reconnecting on dead session before returning error
-          if (isDeadSession(err) && (await tryReconnect())) {
-            try {
-              const retryResult = await withMcpRequestTimeout(getClient().readResource({ uri }));
-              const retryContent = retryResult.contents?.[0];
-              if (retryContent) {
-                const mimeType = sanitizeMimeType(retryContent.mimeType);
-                res.writeHead(200, {
-                  'Content-Type': `${mimeType}; charset=utf-8`,
-                  'X-Content-Type-Options': 'nosniff',
-                  'Content-Security-Policy': RESOURCE_SANDBOX_CSP,
-                });
-                res.end(typeof retryContent.text === 'string' ? retryContent.text : '');
-                return;
-              }
-            } catch {
-              /* fall through */
-            }
-          }
           res.writeHead(500, { 'Content-Type': 'text/plain' });
           res.end(`Error reading resource: ${err.message}`);
         }
@@ -4056,9 +4048,10 @@ export async function inspectServer(opts) {
               configureServer(server) {
                 const distRoot = resolve(projectRoot, 'dist');
                 server.middlewares.use((req, res, next) => {
-                  if (!req.url?.startsWith('/dist/') || !req.url.endsWith('.html')) return next();
+                  if (!req.url?.startsWith('/dist/')) return next();
                   // Strip query/hash before joining to avoid `?` or `#` confusing path parsers.
                   const pathOnly = req.url.split('?')[0].split('#')[0];
+                  if (!pathOnly.endsWith('.html')) return next();
                   // Resolve the target path and require it to stay inside `<projectRoot>/dist`.
                   // Without this, a request like `/dist/../../etc/anything.html` would resolve
                   // outside the project and serve arbitrary readable files as HTML.
@@ -4070,13 +4063,24 @@ export async function inspectServer(opts) {
                     return;
                   }
                   if (existsSync(filePath)) {
+                    // The build writes the resource's metadata beside its HTML.
+                    // Use that build's policy even if the Inspector switches MCP servers.
+                    let csp;
+                    try {
+                      const metadataPath = filePath.slice(0, -'.html'.length) + '.json';
+                      csp = JSON.parse(readFileSync(metadataPath, 'utf8'))?._meta?.ui?.csp;
+                    } catch {
+                      // Older builds may omit metadata. Apply the default policy.
+                    }
                     const content = readFileSync(filePath, 'utf-8');
                     res.writeHead(200, {
                       'Content-Type': 'text/html; charset=utf-8',
                       'X-Content-Type-Options': 'nosniff',
-                      'Content-Security-Policy': RESOURCE_SANDBOX_CSP,
+                      'Content-Security-Policy':
+                        RESOURCE_SANDBOX_CSP + '; ' + resourceNetworkPolicy(csp),
+                      'Cache-Control': 'no-store',
                     });
-                    res.end(content);
+                    res.end(injectDocumentBridge(content, new URL(req.url, 'http://localhost')));
                   } else {
                     res.writeHead(404);
                     res.end('Not found');

@@ -1,21 +1,4 @@
-/**
- * Drift guard for the static sandbox HTML shipped at `dist/sandbox-proxy.html`.
- *
- * `scripts/generate-sandbox-html.mjs` duplicates two pieces of logic from this
- * package's TypeScript sources because it runs in plain Node at build time and
- * can't import .ts modules:
- *
- *   1. The proxy relay logic (from `src/inspector/sandbox-proxy.ts`)
- *   2. The mock OpenAI runtime (from `src/inspector/mock-openai-runtime.ts`)
- *
- * If the source changes and the script doesn't, embedders' sandbox proxies
- * drift away from the CLI sandbox server's behavior — subtle bugs that don't
- * reproduce in development. This test makes drift loud.
- *
- * The test skips when `dist/sandbox-proxy.html` doesn't exist (developer
- * hasn't run `pnpm build` yet). CI always builds before testing, so drift
- * shows up there.
- */
+/** Verify the generated static proxy and its platform runtime after a build. */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -37,11 +20,7 @@ describe('static sandbox HTML drift guard', () => {
 
   it.skipIf(!existsSync(DIST_HTML))('embeds the live MOCK_OPENAI_RUNTIME_SCRIPT verbatim', () => {
     const html = readFileSync(DIST_HTML, 'utf8');
-    // The script is emitted as a JSON-stringified JS string in the generated
-    // HTML (so it can be assigned to a JS variable safely). We check that
-    // the same literal source appears inside the file. If `MOCK_OPENAI_RUNTIME_SCRIPT`
-    // changes and the script doesn't get regenerated (or the duplicate copy
-    // inside `scripts/generate-sandbox-html.mjs` drifts), this fails.
+    // Catch stale static files after changing the packaged runtime.
     expect(html).toContain(JSON.stringify(MOCK_OPENAI_RUNTIME_SCRIPT));
   });
 

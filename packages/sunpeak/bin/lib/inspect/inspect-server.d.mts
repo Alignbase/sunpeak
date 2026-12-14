@@ -32,3 +32,6 @@ export function inspectServer(opts: {
   /** HTTP headers for HTTP MCP server requests. */
   headers?: Record<string, string>;
 }): Promise<void>;
+
+/** Prepare HTML served directly to IframeResource src using the incoming request URL. */
+export function injectDocumentBridge(html: string, requestUrl: URL): string;
