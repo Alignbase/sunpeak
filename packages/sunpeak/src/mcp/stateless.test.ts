@@ -1,8 +1,13 @@
 // @vitest-environment node
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { z } from 'zod';
-import { createHandler, createMcpHandler, detectClientFromHeaders } from './production-server.js';
+import {
+  createHandler,
+  createMcpHandler,
+  detectClientFromHeaders,
+  setJsonLogging,
+} from './production-server.js';
 import type { WebHandlerConfig, ProductionServerConfig } from './production-server.js';
 import type { ToolHandlerExtra } from './types.js';
 
@@ -168,6 +173,30 @@ describe('createHandler stateless mode', () => {
 
     expect(body.error).toBeUndefined();
     expect(body.result.structuredContent).toEqual({ result: ['alpha', 'beta'] });
+  });
+
+  it('adds a JSON text block when a handler returns only structuredContent', async () => {
+    const handler = createHandler({
+      ...baseWebConfig,
+      tools: [
+        {
+          name: 'structured-only',
+          tool: { description: 'Return structured content only' },
+          handler: () => ({ structuredContent: { albums: ['a'] } }) as never,
+        },
+      ],
+    });
+
+    const res = await handler(
+      makePostRequest(jsonRpcBody('tools/call', { name: 'structured-only' }))
+    );
+    const body = await res.json();
+
+    expect(body.error).toBeUndefined();
+    expect(body.result.structuredContent).toEqual({ albums: ['a'] });
+    expect(body.result.content).toHaveLength(1);
+    expect(body.result.content[0].type).toBe('text');
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ albums: ['a'] });
   });
 
   it('preserves object output with named schema definitions on a legacy connection', async () => {
@@ -465,5 +494,42 @@ describe('createMcpHandler stateless mode', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe('SDK diagnostics logging', () => {
+  afterEach(() => {
+    setJsonLogging(false);
+    vi.restoreAllMocks();
+  });
+
+  it('writes MCP SDK warnings as JSON lines when JSON logging is enabled', async () => {
+    setJsonLogging(true);
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const handler = createHandler({
+      ...baseWebConfig,
+      tools: [
+        {
+          name: 'bad tool name!',
+          tool: { description: 'A tool with a non-standard name' },
+          handler: () => 'ok',
+        },
+      ],
+    });
+    const res = await handler(makePostRequest(jsonRpcBody('tools/list')));
+    expect(res.status).toBe(200);
+
+    const sdkEntries = stdout.mock.calls
+      .map(([chunk]) => String(chunk))
+      .flatMap((chunk) => chunk.split('\n').filter(Boolean))
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.source === 'mcp-sdk');
+
+    expect(sdkEntries.length).toBeGreaterThan(0);
+    expect(sdkEntries.every((entry) => entry.level === 'warn')).toBe(true);
+    expect(String(sdkEntries[0].msg)).toContain('bad tool name!');
+    expect(consoleWarn).not.toHaveBeenCalled();
   });
 });

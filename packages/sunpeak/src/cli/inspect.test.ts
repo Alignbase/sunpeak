@@ -1384,6 +1384,29 @@ describe('inspect endpoint security helpers', () => {
     ).toBe('show-albums completed. The MCP App is ready to render.');
   });
 
+  it('drops the SDK structuredContent text fallback from model-visible results', async () => {
+    const { _securityTestExports } = await importInspectCommand();
+    const structuredContent = { albums: [{ title: 'Pizza Tour' }] };
+
+    const fallback = _securityTestExports.formatModelVisibleToolResult(
+      { name: 'show-albums' },
+      {
+        content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+        structuredContent,
+      }
+    );
+    expect(JSON.parse(fallback)).toEqual({ structuredContent });
+
+    const summary = _securityTestExports.formatModelVisibleToolResult(
+      { name: 'show-albums' },
+      { content: [{ type: 'text', text: 'Found 1 album.' }], structuredContent }
+    );
+    expect(JSON.parse(summary)).toEqual({
+      content: [{ type: 'text', text: 'Found 1 album.' }],
+      structuredContent,
+    });
+  });
+
   it('exposes model-visible MCP tool result fields without component-only _meta', async () => {
     const { _securityTestExports } = await importInspectCommand();
 

@@ -61,3 +61,14 @@ export type {
   ReadResourceCallback,
   ResourceMetadata,
 } from '@modelcontextprotocol/ext-apps/server';
+
+// Tool result types for checking handler results against an `outputSchema`
+// (`ToolCallback<typeof inputSchema, typeof outputSchema>`), plus the SDK
+// diagnostics logger shape.
+export type {
+  ToolResultFor,
+  ToolStructuredContent,
+  ToolResultWithStructuredContent,
+  ToolErrorResult,
+  SdkLogger,
+} from '@modelcontextprotocol/server';

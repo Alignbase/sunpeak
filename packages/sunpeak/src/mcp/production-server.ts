@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { FAVICON_BUFFER, FAVICON_DATA_URI } from './favicon.js';
 
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
+import type { SdkLogger } from '@modelcontextprotocol/server';
 import {
   registerAppTool,
   registerAppResource,
@@ -27,13 +28,16 @@ let jsonLogging = false;
  *
  * When enabled, all server log messages are written as JSON lines to stdout/stderr,
  * making them easy to parse with log aggregation tools (Datadog, CloudWatch,
- * Loki, etc.).
+ * Loki, etc.). MCP SDK diagnostics from servers created after this call use
+ * the same JSON format.
  */
 export function setJsonLogging(enabled: boolean): void {
   jsonLogging = enabled;
 }
 
-function log(level: 'info' | 'warn' | 'error', msg: string, extra?: Record<string, unknown>): void {
+type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+function log(level: LogLevel, msg: string, extra?: Record<string, unknown>): void {
   if (jsonLogging) {
     const entry: Record<string, unknown> = {
       ts: new Date().toISOString(),
@@ -53,10 +57,39 @@ function log(level: 'info' | 'warn' | 'error', msg: string, extra?: Record<strin
       console.error(extra ? `${prefix} ${msg} ${JSON.stringify(extra)}` : `${prefix} ${msg}`);
     } else if (level === 'warn') {
       console.warn(extra ? `${prefix} ${msg} ${JSON.stringify(extra)}` : `${prefix} ${msg}`);
+    } else if (level === 'debug') {
+      console.debug(extra ? `${prefix} ${msg} ${JSON.stringify(extra)}` : `${prefix} ${msg}`);
     } else {
       console.log(extra ? `${prefix} ${msg} ${JSON.stringify(extra)}` : `${prefix} ${msg}`);
     }
   }
+}
+
+function formatSdkLogArgs(args: unknown[]): string {
+  return args
+    .map((arg) => {
+      if (typeof arg === 'string') return arg;
+      if (arg instanceof Error) return arg.stack ?? arg.message;
+      try {
+        return JSON.stringify(arg);
+      } catch {
+        return String(arg);
+      }
+    })
+    .join(' ');
+}
+
+/**
+ * Route MCP SDK diagnostics through sunpeak's logger while JSON logging is on,
+ * so SDK warnings don't interleave plain-text lines with JSON log entries.
+ * Returns undefined otherwise to keep the SDK's default `console` output.
+ */
+function getSdkLogger(): SdkLogger | undefined {
+  if (!jsonLogging) return undefined;
+  return {
+    debug: (...args: unknown[]) => log('debug', formatSdkLogArgs(args), { source: 'mcp-sdk' }),
+    warn: (...args: unknown[]) => log('warn', formatSdkLogArgs(args), { source: 'mcp-sdk' }),
+  };
 }
 
 // ============================================================================
@@ -433,6 +466,7 @@ export function createProductionMcpServer(config: ProductionServerConfig): McpSe
   // Handlers detect the host from HTTP headers and pass it via _clientName.
   const clientName = (config as InternalServerConfig)._clientName;
 
+  const sdkLogger = getSdkLogger();
   const mcpServer = new McpServer(
     {
       name: serverInfo?.name ?? name,
@@ -451,6 +485,7 @@ export function createProductionMcpServer(config: ProductionServerConfig): McpSe
     {
       capabilities: { resources: {}, tools: {} },
       ...(serverInfo?.instructions ? { instructions: serverInfo.instructions } : {}),
+      ...(sdkLogger ? { logger: sdkLogger } : {}),
     }
   );
 

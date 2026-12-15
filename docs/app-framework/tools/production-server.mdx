@@ -212,7 +212,9 @@ import { setJsonLogging } from 'sunpeak/mcp';
 setJsonLogging(true);
 ```
 
-When enabled, all log messages are written as JSON lines (`{"ts":"...","level":"info","msg":"..."}`) to stdout (info/warn) or stderr (errors). This is useful for log aggregation tools like Datadog, CloudWatch, or Loki. The `sunpeak start --json-logs` flag calls this automatically.
+When enabled, all log messages are written as JSON lines (`{"ts":"...","level":"info","msg":"..."}`) to stdout (debug/info/warn) or stderr (errors). This is useful for log aggregation tools like Datadog, CloudWatch, or Loki. The `sunpeak start --json-logs` flag calls this automatically.
+
+MCP SDK diagnostics, such as tool name validation warnings, are routed through the same JSON logger with `"source":"mcp-sdk"` while JSON logging is on. Call `setJsonLogging(true)` before creating the handler or server. With JSON logging off, the SDK writes diagnostics to `console` as before.
 
 ## See Also
 
