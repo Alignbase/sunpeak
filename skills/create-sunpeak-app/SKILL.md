@@ -166,10 +166,16 @@ export default async function (args: { city: string; units?: string }, extra: To
 `ToolHandlerExtra` follows MCP SDK 2.0: use `extra.mcpReq.signal` for cancellation,
 `extra.mcpReq.id` for the request ID, and `extra.http?.authInfo` for validated HTTP auth.
 
-With MCP SDK 2.4, keep schema IDs valid as URIs (`named_output`, not `named_output:schema`).
+With MCP SDK 2.4 and later, keep schema IDs valid as URIs (`named_output`, not `named_output:schema`).
 Named object output schemas return their object directly in `structuredContent` on legacy
 connections too. Do not unwrap a `result` property unless your tool actually returns that field.
-For modern HTTP `x-mcp-header` parameters, use strings, `z.int()`, or booleans, not `z.number()`.
+For modern HTTP `x-mcp-header` parameters, use strings, `z.int()`, or booleans, not `z.number()`;
+SDK 2.5 rejects object or array values for annotated arguments.
+
+With MCP SDK 2.5, a result that has `structuredContent` but no `content` gets one text block with
+the serialized JSON. Return a short `content` summary when the model or a text-only client should
+see something smaller. Custom servers can type results against an output schema with
+`ToolCallback<typeof inputSchema, typeof outputSchema>` and `ToolResultFor` from `sunpeak/mcp`.
 
 ### Backend-Only Tools (Confirmation Loop)
 

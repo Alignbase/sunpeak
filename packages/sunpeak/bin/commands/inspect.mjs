@@ -2182,6 +2182,24 @@ function formatModelVisibleToolError(tool, result, { host, arguments: args, tool
   }
 }
 
+/**
+ * MCP SDK 2.5+ servers add a single text block with JSON.stringify(structuredContent)
+ * when a tool returns structuredContent without content. Skip that copy so the
+ * model chat doesn't see the same JSON twice (and hit the size limit sooner).
+ */
+function isStructuredContentTextFallback(result) {
+  if (result?.structuredContent === undefined) return false;
+  const content = result.content;
+  if (!Array.isArray(content) || content.length !== 1) return false;
+  const [block] = content;
+  if (block?.type !== 'text' || typeof block.text !== 'string') return false;
+  try {
+    return block.text === JSON.stringify(result.structuredContent);
+  } catch {
+    return false;
+  }
+}
+
 function formatModelVisibleToolResult(tool, result, options = {}) {
   const toolName = tool?.name || 'MCP tool';
   if (result?.isError) {
@@ -2190,7 +2208,11 @@ function formatModelVisibleToolResult(tool, result, options = {}) {
   }
 
   const visibleResult = {};
-  if (Array.isArray(result?.content) && result.content.length > 0) {
+  if (
+    Array.isArray(result?.content) &&
+    result.content.length > 0 &&
+    !isStructuredContentTextFallback(result)
+  ) {
     visibleResult.content = result.content;
   }
   if (result?.structuredContent !== undefined) {

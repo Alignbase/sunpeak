@@ -94,10 +94,13 @@ test('pip mode (skip on Claude)', async ({ inspector }) => {
 });
 ```
 
-When testing named object output schemas with MCP SDK 2.4, assert against the object in
+When testing named object output schemas with MCP SDK 2.4 and later, assert against the object in
 `structuredContent` directly, including on `2025-11-25` connections. Non-object legacy results
 still use `{ result: value }`. Invalid URI syntax in `$id` or `$ref` can prevent a tool schema
 from compiling; use valid IDs before diagnosing a missing tool as an inspector failure.
+With MCP SDK 2.5 servers, a tool that returns only `structuredContent` also returns a text block
+with its serialized JSON, so `toHaveTextContent` can match that JSON. Assert `content: []` only
+when the tool returns an empty `content` array itself.
 
 ### `mcp` Fixture API
 
