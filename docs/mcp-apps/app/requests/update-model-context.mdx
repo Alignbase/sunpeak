@@ -34,7 +34,7 @@ async updateModelContext(
     structuredContent?: Record<string, unknown>;
   },
   options?: RequestOptions,
-): Promise<void>
+): Promise<{ _meta?: Record<string, unknown> }>
 ```
 
 ## Parameters
@@ -61,7 +61,7 @@ async updateModelContext(
 
 ## Returns
 
-Resolves with `void` on success. Throws on transport or protocol failure.
+Resolves with an empty result (it may carry `_meta`) once the host acknowledges the update. Throws if the host rejects the update, for example because it does not support a content type, or on transport failure.
 
 ## Usage
 

@@ -408,6 +408,7 @@
               "mcp-apps/patterns",
               "mcp-apps/state-persistence",
               "mcp-apps/forms",
+              "mcp-apps/charts",
               "mcp-apps/error-handling",
               "mcp-apps/testing",
               "mcp-apps/faq",

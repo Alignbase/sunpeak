@@ -143,7 +143,7 @@ app.oncalltool = async (params) => {
 };
 ```
 
-If you use `registerTool`, you skip this — each tool's callback runs automatically. The dispatcher checks the registry first, falling back to `oncalltool` for any unmatched name.
+If you use `registerTool`, you skip this — each tool's callback runs automatically. The first `registerTool()` call installs the SDK's own `oncalltool` and `onlisttools` handlers, replacing any you assigned earlier. Those handlers check the registry, then page WebMCP tools, and otherwise fail with `Tool <name> not found`. Don't mix the two styles in one View: register every tool with `registerTool`, or handle every tool in your own `oncalltool` and `onlisttools`.
 
 ### Returning errors
 
@@ -234,27 +234,16 @@ const app = new App(
   { tools: { listChanged: true } },
 );
 
-// Static handler for tools known up front
-app.oncalltool = async (params) => {
-  if (params.name === "get-selection") {
-    return {
-      content: [{ type: "text", text: window.getSelection()?.toString() ?? "" }],
-    };
-  }
-  throw new Error(`Unknown tool: ${params.name}`);
-};
+// Tool known up front
+app.registerTool(
+  "get-selection",
+  { description: "Read the user's current selection" },
+  () => ({
+    content: [{ type: "text", text: window.getSelection()?.toString() ?? "" }],
+  }),
+);
 
-app.onlisttools = async () => ({
-  tools: [
-    {
-      name: "get-selection",
-      description: "Read the user's current selection",
-      inputSchema: { type: "object" },
-    },
-  ],
-});
-
-// Dynamic tool added later from UI state
+// Tool you can disable or remove later from UI state
 const insertHandle = app.registerTool(
   "insert-text",
   {

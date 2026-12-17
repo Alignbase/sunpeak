@@ -109,6 +109,8 @@ function EditorResource() {
 
 `useAppTools` sets `onlisttools` and `oncalltool` directly, which replaces the SDK handlers. Its tools are not mirrored into [WebMCP](/mcp-apps/app/app-tools#webmcp-interoperability), and tools the page registered on WebMCP drop out of `tools/list`. Use [`useRegisterTool`](/app-framework/hooks/use-register-tool) if you want the bridge.
 
+Don't combine `useAppTools` and `useRegisterTool` in one View. Both set the App's `onlisttools` and `oncalltool` handlers (the first `registerTool()` call installs the SDK's registry handlers), so whichever runs last hides the other's tools. Pick one approach per View.
+
 ## See Also
 
 <Card horizontal title="useCallServerTool" icon="wrench" href="/app-framework/hooks/use-call-server-tool">
