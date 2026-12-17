@@ -83,7 +83,7 @@ async updateModelContext(
     structuredContent?: Record<string, unknown>;
   },
   options?: RequestOptions,
-): Promise<void>
+): Promise<{ _meta?: Record<string, unknown> }>
 ```
 
 ```ts

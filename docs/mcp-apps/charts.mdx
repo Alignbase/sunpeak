@@ -1,0 +1,272 @@
+---
+title: 'MCP App Charts and Data Visualization'
+sidebarTitle: 'Charts and Data Visualization'
+description: 'Render charts in MCP Apps for ChatGPT and Claude. Shape chart data in structuredContent, bundle a chart library under the host CSP, theme charts with host CSS variables, size them inside the iframe, give the model a text summary, share selections with updateModelContext, and test charts with simulations and visual regression.'
+keywords:
+  [
+    'MCP App chart',
+    'MCP Apps data visualization',
+    'ChatGPT App chart',
+    'Claude App chart',
+    'MCP App dashboard',
+    'chart in MCP App iframe',
+    'MCP App Recharts',
+    'MCP App Chart.js',
+    'structuredContent chart data',
+    'MCP App dark mode chart',
+  ]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+A chart is one of the most common reasons to give an MCP tool a UI. The model can describe numbers, but a View can plot them, let the user hover and filter, and open a larger canvas in fullscreen. This page covers the parts that are specific to MCP Apps: where the data comes from, what the host's CSP and iframe allow, how to match the host's theme, and what the model should see.
+
+## Data Flow
+
+1. The model calls a UI tool, for example `show-revenue`, with arguments such as a date range.
+2. The server returns a short text summary in `content` and the chart series in `structuredContent`.
+3. The host renders the tool's View and sends it the result through [`ontoolresult`](/mcp-apps/app/event-handlers/ontoolresult).
+4. The View draws the chart. User actions that need more data call an app-only tool through [`callServerTool`](/mcp-apps/app/requests/call-server-tool).
+5. When the user selects something the model should know about, the View calls [`updateModelContext`](/mcp-apps/app/requests/update-model-context).
+
+## Shape the Tool Result
+
+Send data that is ready to plot. Do the aggregation on the server, not in the View, so the payload stays small and the same numbers back both the chart and the text the model reads.
+
+```ts
+const outputSchema = z.object({
+  metric: z.string(),
+  unit: z.enum(['USD', 'count', 'percent']),
+  series: z.array(
+    z.object({
+      name: z.string(),
+      points: z.array(z.object({ x: z.string(), y: z.number() })),
+    })
+  ),
+  range: z.object({ from: z.string(), to: z.string() }),
+});
+
+registerAppTool(
+  server,
+  'show-revenue',
+  {
+    title: 'Show revenue',
+    description: 'Plot monthly revenue by region for a date range.',
+    inputSchema: z.object({ from: z.string(), to: z.string() }),
+    outputSchema,
+    _meta: { ui: { resourceUri: 'ui://revenue/chart.html' } },
+  },
+  async ({ from, to }) => {
+    const data = await loadRevenue(from, to);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Revenue ${from} to ${to}: ${formatTotals(data)}. Highest month: ${data.peak.month} (${data.peak.value} USD).`,
+        },
+      ],
+      structuredContent: data.chart,
+    };
+  }
+);
+```
+
+- **Put the numbers the model needs in `content`.** The model reads `content`, not the pixels. A short summary with totals, the peak, and the trend lets it answer follow-up questions without another tool call.
+- **Keep `structuredContent` an object.** Wrap arrays in a field such as `series`. Hosts and older clients expect an object, and `outputSchema` must describe one.
+- **Send ISO dates and raw numbers.** Format them in the View with `Intl.DateTimeFormat` and `Intl.NumberFormat` using the host's `locale` and `timeZone`. See [Localization](/mcp-apps/localization).
+- **Cap the point count.** A few hundred points per series is plenty for an inline chart. Downsample on the server and let the View fetch more detail on demand.
+
+See [Tool Results and Model Context](/mcp-apps/server/tool-results-model-context) for the full split between `content`, `structuredContent`, and `_meta`.
+
+## Pick a Chart Library
+
+Any browser chart library works in a View, with two constraints from the host:
+
+- **Bundle it.** Host CSPs block scripts from domains your resource doesn't declare, and hosts may review or restrict the domains you do declare. Install the library from npm and ship it in your single HTML file instead of loading it from a CDN. See [CSP and CORS](/mcp-apps/server/csp-cors).
+- **Avoid `eval`.** Libraries that compile templates or expressions with `new Function()` fail under the default host CSP, which doesn't allow `unsafe-eval`.
+
+| Library type | Examples | Good for |
+| --- | --- | --- |
+| SVG, React components | Recharts, Visx, Nivo | Most dashboards. Text and colors can use CSS variables directly. |
+| Canvas | Chart.js, uPlot, ECharts | Thousands of points, frequent updates. Colors must be resolved to concrete values. |
+| Hand-written SVG | `<svg>` with `<path>` and `<rect>` | Sparklines and simple bars with no dependency. |
+
+Chart libraries are often the largest part of a View's bundle. Import only the chart types you use, and check the [bundle size budget](/mcp-apps/performance#bundle-size-budget).
+
+## Match the Host Theme
+
+Hosts send their theme and style variables in [`hostContext`](/mcp-apps/app/accessors/get-host-context). Apply them to the document (the SDK's [`applyHostStyleVariables`](/mcp-apps/react/use-host-style-variables) and [`applyDocumentTheme`](/mcp-apps/react/use-document-theme) do this, and sunpeak's [`useHostContext`](/app-framework/hooks/use-host-context) applies them automatically), then build chart colors from the [standard CSS variables](/mcp-apps/styling/css-variables).
+
+SVG charts can use the variables as-is:
+
+```tsx
+<Line dataKey="y" stroke="var(--color-text-info)" dot={false} />
+<CartesianGrid stroke="var(--color-border-tertiary)" />
+<XAxis tick={{ fill: 'var(--color-text-secondary)' }} />
+```
+
+Canvas charts draw with concrete colors, so read the computed values and read them again when the theme changes:
+
+```ts
+function chartColors() {
+  const style = getComputedStyle(document.documentElement);
+  const read = (name: string) => style.getPropertyValue(name).trim();
+  return {
+    text: read('--color-text-secondary'),
+    grid: read('--color-border-tertiary'),
+    series: [read('--color-text-info'), read('--color-text-success'), read('--color-text-warning')],
+  };
+}
+
+app.onhostcontextchanged = (ctx) => {
+  if (!ctx.theme && !ctx.styles) return;
+  // Apply the new theme and variables first, then recolor.
+  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  const colors = chartColors();
+  chart.options.color = colors.text;
+  chart.data.datasets.forEach((dataset, i) => {
+    dataset.borderColor = colors.series[i % colors.series.length];
+  });
+  chart.update();
+};
+```
+
+In React with sunpeak, read [`useTheme`](/app-framework/hooks/use-theme) and recompute the colors in an effect that depends on it. sunpeak applies the host variables before the hook updates.
+
+Hosts don't define a categorical palette, and they may not send every variable. Keep your own series colors for charts with many series, check them against both `light` and `dark` backgrounds, and don't rely on color alone to tell series apart.
+
+## Size the Chart
+
+Hosts give an inline View a width and either a fixed height or only a `maxHeight`. A chart that sizes itself from the iframe's height can loop: the chart grows, the host grows the iframe, the chart grows again.
+
+- **Inline:** give the chart a fixed height in CSS (for example `height: 280px`) and let the width follow the container. Responsive wrappers such as Recharts' `ResponsiveContainer` should get a fixed height, not `100%`.
+- **Fullscreen:** if the host sets a fixed `containerDimensions.height`, fill it. Offer a fullscreen button only when `availableDisplayModes` includes `fullscreen`.
+- **Animations:** turn off enter animations that change the document height, or the host sees a stream of size changes.
+
+```tsx
+import { useDisplayMode, useRequestDisplayMode } from 'sunpeak';
+
+function ChartFrame({ children }: { children: React.ReactNode }) {
+  const displayMode = useDisplayMode();
+  const { requestDisplayMode, availableModes } = useRequestDisplayMode();
+
+  return (
+    <div style={{ height: displayMode === 'fullscreen' ? '100%' : 280 }}>
+      {availableModes?.includes('fullscreen') && displayMode !== 'fullscreen' && (
+        <button type="button" onClick={() => requestDisplayMode('fullscreen')}>
+          Expand chart
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
+```
+
+[Layout and Display](/mcp-apps/layout) has the full sizing contract, including safe areas.
+
+## Render While the Tool Runs
+
+The host can send the tool arguments before the result. Use them to draw the chart frame, title, and axis range right away, then fill in the data when the result arrives. With streaming hosts, [`ontoolinputpartial`](/mcp-apps/app/event-handlers/ontoolinputpartial) lets you show the title as the model writes it.
+
+```tsx
+import { useToolData } from 'sunpeak';
+
+function RevenueChart() {
+  const { input, output, isLoading, isError } = useToolData<RevenueInput, RevenueOutput>();
+
+  if (isError) return <p role="alert">Couldn't load revenue data.</p>;
+
+  return (
+    <figure>
+      <figcaption>
+        Revenue {input ? `${input.from} to ${input.to}` : ''}
+      </figcaption>
+      {isLoading || !output ? <ChartSkeleton height={280} /> : <Chart data={output} />}
+    </figure>
+  );
+}
+```
+
+## Let the User Explore
+
+Interactions that only change the view, such as hovering, toggling a series, or zooming, stay in the View. Interactions that need new data call an app-only tool, so the model doesn't see a tool it shouldn't call:
+
+```ts
+// Server: visible to the View only
+registerAppTool(
+  server,
+  'revenue-drilldown',
+  {
+    description: 'Daily revenue for one region and month.',
+    inputSchema: z.object({ region: z.string(), month: z.string() }),
+    _meta: { ui: { resourceUri: 'ui://revenue/chart.html', visibility: ['app'] } },
+  },
+  drilldownHandler
+);
+
+// View
+const result = await app.callServerTool({
+  name: 'revenue-drilldown',
+  arguments: { region: 'EMEA', month: '2026-11' },
+});
+```
+
+Check `app.getHostCapabilities()?.serverTools` before calling server tools, and show a message instead of a spinner when the host doesn't support them. See [App-only tools](/mcp-apps/patterns#use-app-only-tools-for-ui-interactions).
+
+## Tell the Model What the User Selected
+
+When the user clicks a bar or brushes a range, the model doesn't know unless the View tells it. Send the selection with [`updateModelContext`](/mcp-apps/app/requests/update-model-context). Each call replaces the previous context, and the host sends it with the user's next message.
+
+```ts
+await app.updateModelContext({
+  content: [
+    {
+      type: 'text',
+      text: 'User selected EMEA, November 2026: 412,300 USD (down 8% from October).',
+    },
+  ],
+});
+```
+
+Send the selected values, not the whole dataset. If the user should get an answer right away, for example from an "Explain this drop" button, follow up with [`sendMessage`](/mcp-apps/app/requests/send-message). The [View API guide](/mcp-apps/app/view-api-guide#model-context-or-chat-message) explains when to use each.
+
+In sunpeak, [`useAppState`](/app-framework/hooks/use-app-state) keeps the selection in React state and sends it as `structuredContent` through `updateModelContext` on every change.
+
+## Make Charts Accessible
+
+- Wrap the chart in `<figure>` with a `<figcaption>` that states what it shows.
+- Give the SVG or canvas `role="img"` and an `aria-label` with the main takeaway, such as the trend and the peak.
+- Offer the same data as a table, either visually hidden or behind a "Show table" toggle.
+- Make interactive points reachable with the keyboard, and show focus.
+- Use patterns, markers, or direct labels in addition to color.
+
+See [Accessibility](/mcp-apps/accessibility).
+
+## Test Charts
+
+- **Simulations:** add [simulation files](/testing/simulations) with an empty series, a single point, a normal dataset, a very large dataset, and an error result. Mock drilldown tools with `serverTools`.
+- **Both themes and hosts:** check every simulation in light and dark mode and in each host shell in the [inspector](/testing/inspector).
+- **Visual regression:** call `result.screenshot()` on charts in [visual tests](/testing/visual). Turn off chart animations in tests so screenshots are stable.
+- **Model behavior:** use [evals](/testing/evals) to check that the model calls the chart tool with valid date ranges, and that follow-up questions about a selection work when you pass the selection as App Context.
+
+## Checklist
+
+- `content` has a text summary with the key numbers.
+- `structuredContent` is an object with pre-aggregated, capped series.
+- The chart library is bundled, not loaded from a CDN, and doesn't need `unsafe-eval`.
+- Colors come from host CSS variables and update when the theme changes.
+- Inline charts have a fixed height. Fullscreen is offered only when the host supports it.
+- Drilldown tools are app-only.
+- Selections that matter reach the model through `updateModelContext`.
+- The chart has a text alternative and works with the keyboard.
+
+## Related
+
+- [Layout and Display](/mcp-apps/layout)
+- [Performance](/mcp-apps/performance)
+- [Theme](/mcp-apps/styling/theme)
+- [CSS Variables](/mcp-apps/styling/css-variables)
+- [Tool Results and Model Context](/mcp-apps/server/tool-results-model-context)
+- [Patterns](/mcp-apps/patterns)

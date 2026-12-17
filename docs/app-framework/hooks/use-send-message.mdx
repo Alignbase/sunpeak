@@ -52,6 +52,8 @@ function useSendMessage(): (params: SendMessageParams) => Promise<void>
   Function to send a message to the conversation.
 </ResponseField>
 
+The function resolves once the host acknowledges the `ui/message` request. It does not return the host's `isError` flag, and `SendMessageParams` accepts only text content. To check whether the host rejected a message, or to send image or other content blocks the host lists in `getHostCapabilities().message`, call [`app.sendMessage()`](/mcp-apps/app/requests/send-message) on the instance from [`useApp`](/app-framework/hooks/use-app). If the App is not connected yet, the hook's function logs a warning and returns without sending.
+
 ## Usage
 
 ```tsx

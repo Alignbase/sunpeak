@@ -52,6 +52,10 @@ function useRegisterTool(): (
   Tool annotations (readOnly, destructive, idempotent hints).
 </ResponseField>
 
+<ResponseField name="_meta" type="Record<string, unknown>">
+  Tool metadata returned in `tools/list`, for example `{ ui: { visibility: ['app'] } }`.
+</ResponseField>
+
 ## Returns
 
 <ResponseField name="registerTool" type="(name, config, cb) => RegisteredAppTool | undefined">
