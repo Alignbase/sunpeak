@@ -26,6 +26,13 @@ import type { ScreenWidth } from './inspector-types';
 import { DEVICE_PRESETS, type DevicePresetSelection } from './device-presets';
 import type { InspectorApp } from './app-types';
 import { flattenAppToSimulations } from './app-flatten';
+import {
+  INSPECTOR_VIEW_STATE_MAX_BYTES,
+  readViewState,
+  viewStateKey,
+  writeViewState,
+  type ViewState,
+} from './view-state-store';
 import { inspectorApiEndpoint, readInspectorJson } from './inspector-api';
 
 // Register built-in host shells. These imports live here (in the component file)
@@ -1327,6 +1334,25 @@ export function Inspector({
     return ctx as McpUiHostContext;
   }, [state.hostContext, activeShell]);
 
+  // View state (ui/set-view-state) follows the host's real capabilities unless
+  // the viewState URL param turns it on for testing.
+  const shellCapabilities = activeShell?.hostCapabilities;
+  const hostCapabilities = React.useMemo(
+    () =>
+      state.urlViewState && !shellCapabilities?.viewState
+        ? { ...shellCapabilities, viewState: { maxBytes: INSPECTOR_VIEW_STATE_MAX_BYTES } }
+        : shellCapabilities,
+    [state.urlViewState, shellCapabilities]
+  );
+  const savedViewStateKey = viewStateKey(
+    app ? `app:${app.name ?? ''}` : serverUrl,
+    state.activeHost,
+    state.selectedSimulationName
+  );
+  // Only the state read when an iframe mounts reaches the app.
+  const viewState = hostCapabilities?.viewState ? readViewState(savedViewStateKey) : undefined;
+  const handleSetViewState = (next: ViewState) => writeViewState(savedViewStateKey, next);
+
   // Reset display mode to inline if the active host doesn't support it.
   const { displayMode, setDisplayMode } = state;
   React.useEffect(() => {
@@ -1648,7 +1674,9 @@ export function Inspector({
           toolResult={state.effectiveToolResult}
           hostOptions={{
             hostInfo: activeShell?.hostInfo,
-            hostCapabilities: activeShell?.hostCapabilities,
+            hostCapabilities,
+            viewState,
+            onSetViewState: handleSetViewState,
             onDisplayModeChange: state.handleDisplayModeChange,
             onUpdateModelContext: state.handleUpdateModelContext,
             onCallTool: handleCallTool,
@@ -1674,7 +1702,9 @@ export function Inspector({
           toolResult={state.effectiveToolResult}
           hostOptions={{
             hostInfo: activeShell?.hostInfo,
-            hostCapabilities: activeShell?.hostCapabilities,
+            hostCapabilities,
+            viewState,
+            onSetViewState: handleSetViewState,
             onDisplayModeChange: state.handleDisplayModeChange,
             onUpdateModelContext: state.handleUpdateModelContext,
             onCallTool: handleCallTool,
@@ -1701,7 +1731,9 @@ export function Inspector({
           csp={state.csp}
           hostOptions={{
             hostInfo: activeShell?.hostInfo,
-            hostCapabilities: activeShell?.hostCapabilities,
+            hostCapabilities,
+            viewState,
+            onSetViewState: handleSetViewState,
             onDisplayModeChange: state.handleDisplayModeChange,
             onUpdateModelContext: state.handleUpdateModelContext,
             onCallTool: handleCallTool,

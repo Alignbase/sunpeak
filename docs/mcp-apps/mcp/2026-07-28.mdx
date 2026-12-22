@@ -25,8 +25,8 @@ Those are separate protocol layers, so updating an MCP server does not remove th
 
 | Layer | Current standard | Current sunpeak |
 | --- | --- | --- |
-| Host ↔ MCP server | Core MCP `2026-07-28` | Core MCP `2025-11-25` through the SDK 2.5 legacy compatibility transport |
-| View ↔ Host | MCP Apps `2026-01-26` | MCP Apps `2026-01-26` through `@modelcontextprotocol/ext-apps` v2.1 |
+| Host ↔ MCP server | Core MCP `2026-07-28` | Core MCP `2025-11-25` through the SDK 2.6 legacy compatibility transport |
+| View ↔ Host | MCP Apps `2026-01-26` | MCP Apps `2026-01-26` through `@modelcontextprotocol/ext-apps` v2.2 |
 
 <Warning>
   sunpeak's `--stateless` option creates a fresh MCP server for each HTTP request, but it does
@@ -34,7 +34,7 @@ Those are separate protocol layers, so updating an MCP server does not remove th
   transport layer while still speaking the handshake-based `2025-11-25` revision.
 </Warning>
 
-The MCP TypeScript SDK implements the 2026 revision in its v2 API, and `@modelcontextprotocol/ext-apps@2.1.0` uses those split packages. Current sunpeak releases use ext-apps 2.1 and the client, core, and server 2.5 package line for their Views, inspector client, and server helpers. The framework's public HTTP wrappers still use the SDK's legacy Streamable HTTP transport, so a separate server-routing change is required before sunpeak can advertise the modern wire protocol. See the [MCP Apps SDK 2.0 Migration Guide](/mcp-apps/sdk-v2-migration) for package and TypeScript API changes.
+The MCP TypeScript SDK implements the 2026 revision in its v2 API, and `@modelcontextprotocol/ext-apps@2.2.0` uses those split packages. Current sunpeak releases use ext-apps 2.2 and the client, core, and server 2.6 package line for their Views, inspector client, and server helpers. The framework's public HTTP wrappers still use the SDK's legacy Streamable HTTP transport, so a separate server-routing change is required before sunpeak can advertise the modern wire protocol. See the [MCP Apps SDK 2.0 Migration Guide](/mcp-apps/sdk-v2-migration) for package and TypeScript API changes.
 
 ## What Changed in Core MCP
 
@@ -97,8 +97,14 @@ The View method [`createSamplingMessage()`](/mcp-apps/app/requests/create-sampli
 - Every result includes `resultType`, normally `"complete"`.
 - `structuredContent` may be any JSON value when its `outputSchema` permits it. See [MCP structuredContent, content, and _meta](/mcp-apps/server/content-structuredcontent-meta#json-values-and-protocol-versions) for legacy and MCP Apps compatibility.
 - `subscriptions/listen` replaces the HTTP GET notification stream and `resources/subscribe` methods.
-- Tasks moved from the core protocol to the `io.modelcontextprotocol/tasks` extension.
+- Tasks moved from the core protocol to the `io.modelcontextprotocol/tasks` extension. MCP TypeScript SDK 2.6 implements it under the experimental `ext/tasks` subpaths.
+- SDK 2.6 also adds the experimental Events extension under `ext/events`. Both extensions work only on `2026-07-28` connections, so sunpeak's HTTP wrappers do not serve them.
 - Core Roots, Sampling, and Logging are deprecated for new implementations. Their MCP Apps counterparts follow the Apps specification, not the deprecated core server APIs.
+
+### Error codes changed in SDK 2.6
+
+- Core MCP requests with invalid parameters return `-32602` (Invalid params) instead of `-32603`, on both protocol revisions.
+- On `2026-07-28` connections, a tool that needs a capability the client did not declare fails with the JSON-RPC error `-32021` instead of an `isError` tool result.
 
 ## MCP Apps Capability Detection
 

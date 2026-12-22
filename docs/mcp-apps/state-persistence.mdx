@@ -1,7 +1,7 @@
 ---
 title: 'MCP App State Persistence and Model Context'
 sidebarTitle: 'State Persistence'
-description: 'Choose where MCP App state belongs: View memory, updateModelContext, browser storage, or server tools. Restore state when a host recreates the iframe.'
+description: 'Choose where MCP App state belongs: View memory, setViewState, updateModelContext, browser storage, or server tools. Restore state when a host recreates the iframe.'
 keywords:
   [
     'MCP App state persistence',
@@ -14,18 +14,33 @@ keywords:
 
 <Badge color="green">MCP Apps SDK</Badge>
 
-A host can tear down and recreate an MCP App View. Decide which state should survive before choosing a storage API. The MCP Apps `2026-01-26` protocol does not define a general state restoration API; it lists persistence and restoration as future work. [`updateModelContext()`](/mcp-apps/app/requests/update-model-context) shares context with the model on later turns, but it is not a durable store for the View.
+A host can tear down and recreate an MCP App View. Decide which state should survive before choosing a storage API. The draft MCP Apps specification adds [`setViewState()`](/mcp-apps/app/requests/set-view-state), which saves View state with the host. The stable `2026-01-26` protocol does not include it, so check that the host supports it. [`updateModelContext()`](/mcp-apps/app/requests/update-model-context) shares context with the model on later turns, but it is not a durable store for the View.
 
 ## Choose a state owner
 
 | State | Use | What to expect |
 | --- | --- | --- |
 | Open menu, hover state, unsaved input | View memory, such as React state | Lost when the iframe is recreated. |
+| Open tab, scroll position, or draft that should return with the View | `setViewState()`, if the host advertises `viewState` | The host returns it when it renders the same View again. The model does not see it. A View from a new tool call starts empty. |
 | Selected item or filter the model needs on the next turn | `updateModelContext()` | The host may pass it to the model later. Each update replaces the View's previous context. Do not use it to restore the UI. |
 | Small, noncritical preference for one sandbox origin | Browser storage, if available | May disappear when storage is cleared or the host changes the View's origin. It does not travel across hosts or devices. |
 | Draft, decision, or progress that must survive a new View or device | Your server's storage, accessed through MCP tools | The server can reload it after authentication and authorization. |
 
 Keep account data and saved work on the server. Store a stable record ID in the tool input or result, then use that ID for later reads and writes. A fresh random ID on every tool call cannot identify the same record after a reload.
+
+## Save View state with the host
+
+```ts
+const saved = app.getHostContext()?.viewState;
+if (saved?.version === 1) showPage(Number(saved.page));
+
+const viewState = app.getHostCapabilities()?.viewState;
+if (viewState && !viewState.readOnly) {
+  await app.setViewState({ version: 1, page: currentPage });
+}
+```
+
+Each call replaces the saved state. In sunpeak, [`useViewState()`](/app-framework/hooks/use-view-state) restores the state, debounces saves, and falls back to plain React state when the host does not support it. Hosts can limit the size of the state or evict it, so keep important data on the server.
 
 ## Restore durable state through tools
 
@@ -78,4 +93,4 @@ For a View that must work across hosts or devices, restore from server tools and
 
 ## Primary reference
 
-The [MCP Apps `2026-01-26` specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) defines `ui/update-model-context` and lists state persistence and restoration as future work.
+The [MCP Apps `2026-01-26` specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) defines `ui/update-model-context`. The [draft specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/draft/apps.mdx) defines `ui/set-view-state`.

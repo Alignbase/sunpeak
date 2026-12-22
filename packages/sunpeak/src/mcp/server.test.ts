@@ -125,6 +125,16 @@ describe('createAppServer', () => {
     expect(result.resourceHandles.has('albums')).toBe(true);
   });
 
+  it('keeps tool UI metadata such as visibility and entrypoints', () => {
+    const sim = makeUiSim('show-albums', { structuredContent: {} });
+    const ui = { visibility: ['app'], entrypoints: [{ type: 'global' }] };
+    sim.tool = { ...sim.tool, _meta: { ui: { ...ui, resourceUri: 'ui://stale' } } };
+
+    const { toolHandles } = createAppServer({ simulations: [sim] }, [sim], false);
+
+    expect(toolHandles[0].handle._meta?.ui).toEqual({ ...ui, resourceUri: 'ui://albums' });
+  });
+
   it('uses explicit null structured content as a simulation mock', async () => {
     const handler = vi.fn().mockResolvedValue({ structuredContent: { live: true } });
     const simulation = {

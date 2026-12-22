@@ -8,7 +8,7 @@ keywords: ["MCP Apps", "ChatGPT Apps", "protocol reference", "request types", "n
 <Badge color="green">MCP Apps SDK</Badge>
 
 <Note>
-  This reference covers MCP Apps SDK v2.1.0, which current sunpeak releases use. Version 2.0 keeps
+  This reference covers MCP Apps SDK v2.2.0, which current sunpeak releases use. Version 2.0 keeps
   the same View protocol, uses split peer packages, deprecates the union types below, and broadens
   some core schemas. See the [SDK 2.0 migration guide](/mcp-apps/sdk-v2-migration).
 </Note>
@@ -30,6 +30,8 @@ import type {
   McpUiMessageRequest,
   McpUiMessageResult,
   McpUiUpdateModelContextRequest,
+  McpUiSetViewStateRequest,
+  McpUiSetViewStateResult,
   McpUiRequestDisplayModeRequest,
   McpUiRequestDisplayModeResult,
   McpUiResourceTeardownRequest,
@@ -53,6 +55,9 @@ import type {
   McpUiResourceMeta,
   McpUiToolVisibility,
   McpUiToolMeta,
+  McpUiEntrypoint,
+  McpUiGlobalEntrypoint,
+  McpUiThreadEntrypoint,
   McpUiClientCapabilities,
   AppRequest,
   AppNotification,
@@ -81,6 +86,8 @@ import type {
 | `McpUiMessageRequest` | `ui/message` | Send message: `{ role: "user"; content: ContentBlock[] }` |
 | `McpUiMessageResult` | — | `{ isError?: boolean }` |
 | `McpUiUpdateModelContextRequest` | `ui/update-model-context` | Update context: `{ content?; structuredContent? }` |
+| `McpUiSetViewStateRequest` | `ui/set-view-state` | Save View state: `{ state: object \| null }`. Used by [`setViewState`](/mcp-apps/app/requests/set-view-state). |
+| `McpUiSetViewStateResult` | — | `{}` |
 | `McpUiRequestDisplayModeRequest` | `ui/request-display-mode` | Request mode: `{ mode: McpUiDisplayMode }` |
 | `McpUiRequestDisplayModeResult` | — | `{ mode: McpUiDisplayMode }` (actual mode set) |
 
@@ -277,6 +284,8 @@ import {
   McpUiMessageRequestSchema,
   McpUiMessageResultSchema,
   McpUiUpdateModelContextRequestSchema,
+  McpUiSetViewStateRequestSchema,
+  McpUiSetViewStateResultSchema,
   McpUiRequestDisplayModeRequestSchema,
   McpUiRequestDisplayModeResultSchema,
   McpUiResourceTeardownRequestSchema,
@@ -293,6 +302,8 @@ import {
 | `McpUiMessageRequestSchema` | `McpUiMessageRequest` — send message request |
 | `McpUiMessageResultSchema` | `McpUiMessageResult` — send message result |
 | `McpUiUpdateModelContextRequestSchema` | `McpUiUpdateModelContextRequest` — update context request |
+| `McpUiSetViewStateRequestSchema` | `McpUiSetViewStateRequest` — save View state request |
+| `McpUiSetViewStateResultSchema` | `McpUiSetViewStateResult` — save View state result |
 | `McpUiRequestDisplayModeRequestSchema` | `McpUiRequestDisplayModeRequest` — display mode request |
 | `McpUiRequestDisplayModeResultSchema` | `McpUiRequestDisplayModeResult` — display mode result |
 | `McpUiResourceTeardownRequestSchema` | `McpUiResourceTeardownRequest` — teardown request |
@@ -335,6 +346,9 @@ import {
   McpUiResourceMetaSchema,
   McpUiToolVisibilitySchema,
   McpUiToolMetaSchema,
+  McpUiEntrypointSchema,
+  McpUiGlobalEntrypointSchema,
+  McpUiThreadEntrypointSchema,
 } from "@modelcontextprotocol/ext-apps";
 ```
 
@@ -345,3 +359,6 @@ import {
 | `McpUiResourceMetaSchema` | `McpUiResourceMeta` — resource UI metadata |
 | `McpUiToolVisibilitySchema` | `McpUiToolVisibility` — tool visibility |
 | `McpUiToolMetaSchema` | `McpUiToolMeta` — tool UI metadata |
+| `McpUiEntrypointSchema` | `McpUiEntrypoint` — any entrypoint |
+| `McpUiGlobalEntrypointSchema` | `McpUiGlobalEntrypoint` — `{ type: "global" }` |
+| `McpUiThreadEntrypointSchema` | `McpUiThreadEntrypoint` — `{ type: "thread" }` |

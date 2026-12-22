@@ -164,6 +164,7 @@ const result = await inspector.renderTool('show-albums');
 | `displayMode` | `'inline' \| 'pip' \| 'fullscreen'` | Display mode |
 | `timeout` | `number` | Iframe render timeout in ms (default: 15s, or `mcpTimeout` from config) |
 | `prodResources` | `boolean` | Use production-built resource bundles |
+| `viewState` | `boolean` | Make the simulated host save and restore `useViewState` / `app.setViewState()` state, including across `inspector.page.reload()`. Off by default because the simulated ChatGPT and Claude hosts do not advertise it |
 
 ### Configuring Timeouts
 

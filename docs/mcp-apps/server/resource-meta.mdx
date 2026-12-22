@@ -238,6 +238,29 @@ _meta: { ui: { prefersBorder: false } }
 Explicitly set `prefersBorder` rather than relying on the host default, since defaults vary between ChatGPT and Claude.
 </Tip>
 
+### `availableDisplayModes` and `preferredDisplayMode`
+
+<ResponseField name="availableDisplayModes" type="McpUiDisplayMode[]">
+  Display modes the View supports: `"inline"`, `"fullscreen"`, or `"pip"`.
+</ResponseField>
+
+<ResponseField name="preferredDisplayMode" type="McpUiDisplayMode">
+  Display mode in which the View prefers to be first shown. List it in `availableDisplayModes` if you set both.
+</ResponseField>
+
+```ts
+_meta: {
+  ui: {
+    availableDisplayModes: ["inline", "fullscreen"],
+    preferredDisplayMode: "fullscreen",
+  },
+}
+```
+
+Hosts can read these fields before they render the View. Added in SDK 2.2 from the draft specification, `availableDisplayModes` replaces the deprecated field of the same name in [`McpUiAppCapabilities`](/mcp-apps/types/core-types#mcpuiappcapabilities). Keep sending both until hosts drop the old one.
+
+The preference is a hint that hosts may ignore, so the View must work in any mode it is given. Read the actual mode from `hostContext.displayMode`. The sunpeak inspector passes these fields through but does not apply them; pick the mode in the sidebar or with `renderTool`'s `displayMode` option.
+
 ## Complete Example
 
 ```ts
@@ -279,6 +302,7 @@ registerAppResource(
 
 ```ts
 import type {
+  McpUiDisplayMode,
   McpUiResourceMeta,
   McpUiResourceCsp,
   McpUiResourcePermissions,
@@ -289,6 +313,8 @@ interface McpUiResourceMeta {
   permissions?: McpUiResourcePermissions;
   domain?: string;
   prefersBorder?: boolean;
+  availableDisplayModes?: McpUiDisplayMode[];
+  preferredDisplayMode?: McpUiDisplayMode;
 }
 
 interface McpUiResourceCsp {

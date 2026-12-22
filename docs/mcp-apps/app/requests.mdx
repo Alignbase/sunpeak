@@ -247,6 +247,24 @@ if (ctx?.availableDisplayModes?.includes(newMode)) {
 }
 ```
 
+## [setViewState](/mcp-apps/app/requests/set-view-state)
+
+Save View state with the host, which returns it in `getHostContext()?.viewState` the next time the View renders. Added in SDK 2.2. Check `getHostCapabilities()?.viewState` first.
+
+```ts
+async setViewState(
+  state: Record<string, unknown> | null,
+  options?: RequestOptions,
+): Promise<Record<string, unknown>>
+```
+
+```ts
+const viewState = app.getHostCapabilities()?.viewState;
+if (viewState && !viewState.readOnly) {
+  await app.setViewState({ version: 1, tab: "details" });
+}
+```
+
 ## [sendLog](/mcp-apps/app/requests/send-log)
 
 Send log messages to the host for debugging. Logs are not added to the conversation.
@@ -362,5 +380,5 @@ app.sendSizeChanged({ width: 400, height: 600 });
 ```
 
 <Tip>
-The [sunpeak framework](/quickstart) provides React convenience hooks that wrap these methods: [`useCallServerTool`](/app-framework/hooks/use-call-server-tool), [`useCreateSamplingMessage`](/app-framework/hooks/use-create-sampling-message), [`useDownloadFile`](/app-framework/hooks/use-download-file), [`useListServerResources`](/app-framework/hooks/use-list-server-resources), [`useReadServerResource`](/app-framework/hooks/use-read-server-resource), [`useRegisterTool`](/app-framework/hooks/use-register-tool), [`useSendMessage`](/app-framework/hooks/use-send-message), [`useSendToolListChanged`](/app-framework/hooks/use-send-tool-list-changed), [`useUpdateModelContext`](/app-framework/hooks/use-update-model-context), [`useOpenLink`](/app-framework/hooks/use-open-link), [`useRequestDisplayMode`](/app-framework/hooks/use-request-display-mode), [`useRequestTeardown`](/app-framework/hooks/use-request-teardown), and [`useSendLog`](/app-framework/hooks/use-send-log).
+The [sunpeak framework](/quickstart) provides React convenience hooks that wrap these methods: [`useCallServerTool`](/app-framework/hooks/use-call-server-tool), [`useCreateSamplingMessage`](/app-framework/hooks/use-create-sampling-message), [`useDownloadFile`](/app-framework/hooks/use-download-file), [`useListServerResources`](/app-framework/hooks/use-list-server-resources), [`useReadServerResource`](/app-framework/hooks/use-read-server-resource), [`useRegisterTool`](/app-framework/hooks/use-register-tool), [`useSendMessage`](/app-framework/hooks/use-send-message), [`useSendToolListChanged`](/app-framework/hooks/use-send-tool-list-changed), [`useUpdateModelContext`](/app-framework/hooks/use-update-model-context), [`useViewState`](/app-framework/hooks/use-view-state), [`useOpenLink`](/app-framework/hooks/use-open-link), [`useRequestDisplayMode`](/app-framework/hooks/use-request-display-mode), [`useRequestTeardown`](/app-framework/hooks/use-request-teardown), and [`useSendLog`](/app-framework/hooks/use-send-log).
 </Tip>

@@ -414,11 +414,10 @@ export function createAppServer(
       const fullToolMeta = {
         ...toolMeta,
         ui: {
+          // Keep the tool's own UI metadata (visibility, entrypoints), as the
+          // production server does.
+          ...(toolMeta.ui as Record<string, unknown> | undefined),
           resourceUri: uri,
-          // Preserve tool visibility from simulation metadata if declared
-          ...((toolMeta.ui as Record<string, unknown>)?.visibility
-            ? { visibility: (toolMeta.ui as Record<string, unknown>).visibility }
-            : {}),
         },
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

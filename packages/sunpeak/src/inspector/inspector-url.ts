@@ -152,6 +152,14 @@ export interface InspectorUrlParams {
    * @default true
    */
   devOverlay?: boolean;
+
+  /**
+   * Make the simulated host save and restore view state (`useViewState`,
+   * `app.setViewState()`), even when the real host does not advertise the
+   * `viewState` capability. State lasts for the browser tab, across reloads.
+   * @default false
+   */
+  viewState?: boolean;
 }
 
 /**
@@ -235,6 +243,9 @@ export function createInspectorUrl(params: InspectorUrlParams, basePath = '/'): 
   }
   if (params.devOverlay !== undefined) {
     searchParams.set('devOverlay', String(params.devOverlay));
+  }
+  if (params.viewState !== undefined) {
+    searchParams.set('viewState', String(params.viewState));
   }
 
   const queryString = searchParams.toString();

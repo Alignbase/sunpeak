@@ -151,6 +151,7 @@ export interface InspectorState {
   urlProdResources: boolean | undefined;
   urlSidebar: boolean | undefined;
   urlDevOverlay: boolean | undefined;
+  urlViewState: boolean;
 }
 
 /**
@@ -172,6 +173,7 @@ export interface InspectorState {
  * - toolInput: JSON-encoded tool arguments (overrides simulation fixture data)
  * - autoRun: 'true' — call the tool on load when no fixture data exists (set by test fixtures)
  * - prodResources: 'true' | 'false'
+ * - viewState: 'true' — save and restore view state even if the host does not advertise it
  */
 function parseUrlParams(): {
   simulation?: string;
@@ -191,6 +193,7 @@ function parseUrlParams(): {
   sidebar?: boolean;
   devOverlay?: boolean;
   autoRun?: boolean;
+  viewState?: boolean;
 } {
   if (typeof window === 'undefined') return {};
 
@@ -291,6 +294,7 @@ function parseUrlParams(): {
     sidebar,
     devOverlay,
     autoRun,
+    viewState: params.get('viewState') === 'true',
   };
 }
 
@@ -1089,5 +1093,6 @@ export function useInspectorState({
     urlProdResources: urlParams.prodResources,
     urlSidebar: urlParams.sidebar,
     urlDevOverlay: urlParams.devOverlay,
+    urlViewState: urlParams.viewState === true,
   };
 }

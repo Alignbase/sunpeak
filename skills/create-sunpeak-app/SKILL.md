@@ -177,6 +177,11 @@ the serialized JSON. Return a short `content` summary when the model or a text-o
 see something smaller. Custom servers can type results against an output schema with
 `ToolCallback<typeof inputSchema, typeof outputSchema>` and `ToolResultFor` from `sunpeak/mcp`.
 
+Optional UI metadata from ext-apps 2.2 (draft spec; hosts may ignore it):
+
+- Tool `_meta.ui.entrypoints: [{ type: 'global' }]` lets users open the tool's UI from the host. `'thread'` opens it inside a conversation. The host calls the tool with `{}`, so it must work without arguments and should be read-only.
+- Resource `_meta.ui.availableDisplayModes` and `preferredDisplayMode` tell the host which modes the UI supports and which to start in. The UI must still work in any mode.
+
 ### Backend-Only Tools (Confirmation Loop)
 
 A common pattern pairs a UI tool (for review) with a backend-only tool (for execution). The UI tool's `structuredContent` includes a `reviewTool` field. The resource component reads it and calls the backend tool via `useCallServerTool` when the user confirms:
@@ -302,6 +307,7 @@ All hooks are imported from `sunpeak`:
 | `useAppTools(config)` | `void` | Register tools the app provides to the host (bidirectional tool calling) |
 | `useRequestTeardown()` | `() => Promise<void>` | Request the host to tear down this app instance |
 | `useAppState(initial)` | `[state, setState]` | React state that auto-syncs to host model context via `updateModelContext()` |
+| `useViewState(initial, { debounceMs? })` | `[state, setState]` | React state the host saves and restores when the View renders again. Not shown to the model. Falls back to plain `useState` on hosts without `viewState` |
 
 ### `useRequestDisplayMode` details
 
@@ -348,6 +354,20 @@ const [state, setState] = useAppState<{ decision: 'accepted' | 'rejected' | null
 // setState triggers a re-render AND pushes state to the model context
 setState({ decision: 'accepted' });
 ```
+
+### `useViewState` details
+
+Use it for UI state that should return after a reload or in a reopened conversation, such as an open tab or a draft. It is in the draft MCP Apps spec, so many hosts do not support it: keep data that must not be lost on the server.
+
+```tsx
+type Draft = { version: 1; text: string }; // use `type`, not `interface`
+const EMPTY: Draft = { version: 1, text: '' };
+
+const [saved, setDraft] = useViewState<Draft>(EMPTY);
+const draft = saved.version === 1 ? saved : EMPTY; // may come from an older app version
+```
+
+Use one `useViewState` per View, because each save replaces everything saved for it. Do not save credentials. Test it with `inspector.renderTool(name, undefined, { viewState: true })`.
 
 ### `useToolData` details
 

@@ -82,18 +82,20 @@ export default async function (args: Args, extra: ToolHandlerExtra) {
 </ResponseField>
 
 <ResponseField name="_meta" type="object">
-  Tool metadata, including UI visibility.
+  Tool metadata, including UI visibility and entrypoints.
 
   ```typescript
   {
     ui?: {
       visibility?: ('model' | 'app')[];
+      entrypoints?: { type: 'global' | 'thread' }[];
     }
   }
   ```
 
   - `"model"` — The AI model can call this tool
   - `"app"` — The app can call this tool (via `useCallServerTool`)
+  - [`entrypoints`](/mcp-apps/server/tool-meta#_meta-ui-entrypoints) — Lets users open the tool's UI from the host, on hosts that support it
 </ResponseField>
 
 ### `schema` (Zod record)

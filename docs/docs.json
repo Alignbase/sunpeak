@@ -328,6 +328,7 @@
               "app-framework/hooks/use-tool-info",
               "app-framework/hooks/use-update-model-context",
               "app-framework/hooks/use-user-agent",
+              "app-framework/hooks/use-view-state",
               "app-framework/hooks/use-viewport"
             ]
           },
@@ -459,6 +460,7 @@
                   "mcp-apps/app/requests/send-log",
                   "mcp-apps/app/requests/send-message",
                   "mcp-apps/app/requests/send-size-changed",
+                  "mcp-apps/app/requests/set-view-state",
                   "mcp-apps/app/requests/setup-size-changed-notifications",
                   "mcp-apps/app/requests/update-model-context"
                 ]

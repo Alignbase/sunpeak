@@ -42,6 +42,11 @@ export interface RenderToolOptions {
    * Defaults to false so e2e and visual tests are isolated from inspector UI layout changes.
    */
   sidebar?: boolean;
+  /**
+   * Make the simulated host save and restore view state (`useViewState`).
+   * Defaults to the host's real capabilities. State survives `page.reload()`.
+   */
+  viewState?: boolean;
   timeout?: number;
   [key: string]: unknown;
 }

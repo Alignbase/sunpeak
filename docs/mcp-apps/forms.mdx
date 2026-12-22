@@ -259,7 +259,8 @@ Set `_meta: { ui: { visibility: ['app'] } }` in `src/tools/submit-booking.ts` to
 Hosts can recreate the iframe, for example after a display mode change or when the user scrolls back to an earlier message. Without help, a half-filled form is lost.
 
 - Save drafts in [`onteardown`](/mcp-apps/app/event-handlers/onteardown) through an app-only tool if they must survive across devices.
-- For in-conversation drafts, sunpeak's [`useAppState`](/app-framework/hooks/use-app-state) keeps state and shares it with the model.
+- To restore a draft when the View renders again, use sunpeak's [`useViewState`](/app-framework/hooks/use-view-state) on hosts that support it.
+- For in-conversation drafts the model should see, sunpeak's [`useAppState`](/app-framework/hooks/use-app-state) keeps state and shares it with the model.
 - Browser storage works only as a best-effort fallback. See [State Persistence](/mcp-apps/state-persistence).
 
 ## MCP App Form or MCP Elicitation?

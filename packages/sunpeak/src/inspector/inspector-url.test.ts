@@ -35,6 +35,12 @@ describe('createInspectorUrl', () => {
     expect(url).toContain('maxWidth=430');
   });
 
+  it('encodes viewState', () => {
+    expect(createInspectorUrl({ simulation: 'draft', viewState: true })).toBe(
+      '/?simulation=draft&viewState=true'
+    );
+  });
+
   it('omits tool and simulation when undefined', () => {
     const url = createInspectorUrl({ theme: 'dark' });
     expect(url).not.toContain('tool=');
