@@ -1,0 +1,107 @@
+---
+title: "useViewState"
+description: "React state that the host saves and restores when an MCP App View reloads or a conversation is reopened."
+keywords: ["MCP Apps", "ChatGPT Apps", "React hooks", "view state", "restore state", "setViewState"]
+---
+
+<Badge color="yellow">sunpeak API</Badge>
+
+## Overview
+
+Works like React's `useState`, but the host saves each change and returns the saved value the next time the View renders, such as after a page reload or in a reopened conversation. The host does not show this state to the model.
+
+View state is part of the draft MCP Apps specification, so many hosts do not support it yet. When the host does not advertise the `viewState` capability, the hook behaves like plain `useState` and nothing is saved. Keep data that must not be lost [on your server](/mcp-apps/state-persistence).
+
+<Card horizontal title="Wraps setViewState" icon="cube" href="/mcp-apps/app/requests/set-view-state">
+  MCP Apps SDK reference
+</Card>
+
+## Import
+
+```tsx
+import { useViewState } from 'sunpeak';
+```
+
+## Signature
+
+```tsx
+function useViewState<T extends Record<string, unknown>>(
+  initial: T,
+  options?: { debounceMs?: number }
+): [T, Dispatch<SetStateAction<T>>]
+```
+
+## Parameters
+
+<ResponseField name="initial" type="T" required>
+  State to use until saved state is found. Must be a JSON object. Declare its type with `type`, not `interface`.
+</ResponseField>
+
+<ResponseField name="options.debounceMs" type="number" default="500">
+  How long to wait after the last change before saving.
+</ResponseField>
+
+## Returns
+
+<ResponseField name="return" type="[T, Dispatch<SetStateAction<T>>]">
+  The current state and a setter, as `useState` returns.
+</ResponseField>
+
+## Usage
+
+```tsx
+import { useViewState } from 'sunpeak';
+
+type Draft = { version: 1; text: string };
+const EMPTY: Draft = { version: 1, text: '' };
+
+function Editor() {
+  const [saved, setDraft] = useViewState<Draft>(EMPTY);
+  // An older version of your app may have saved this state.
+  const draft = saved.version === 1 ? saved : EMPTY;
+
+  return (
+    <textarea
+      value={draft.text}
+      onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+    />
+  );
+}
+```
+
+## Notes
+
+- Use one `useViewState` per View. A save replaces everything saved for the View, so two hooks overwrite each other. Do not mix the hook with your own `app.setViewState()` calls.
+- Check the restored value before using it. The hook returns what the host saved without validating it.
+- Hosts set a size limit (`maxBytes`). A refused save logs a warning, and the state on screen stays.
+- Hosts can make saved state read-only, for example in a shared conversation. The hook restores it and saves nothing.
+- Do not save credentials or tokens.
+
+## Comparison with useAppState
+
+| | `useViewState` | `useAppState` |
+|---|---|---|
+| Restored when the View renders again | Yes, if the host supports it | No |
+| Visible to the model | No | Yes |
+| Protocol method | `ui/set-view-state` | `ui/update-model-context` |
+
+## Test it
+
+The simulated ChatGPT and Claude hosts do not advertise `viewState`, matching the capabilities last verified in the real hosts. Turn it on with the `viewState` option:
+
+```ts
+import { test, expect } from 'sunpeak/test';
+
+test('restores the draft after a reload', async ({ inspector }) => {
+  const result = await inspector.renderTool('edit-note', undefined, { viewState: true });
+  const editor = result.app().locator('textarea');
+
+  await editor.fill('Hello');
+  await inspector.page.waitForTimeout(1000); // debounce (500 ms) and save
+  await inspector.page.reload();
+
+  await expect(editor).toHaveValue('Hello');
+});
+```
+
+Also run the test without the option to cover hosts that do not save view state.

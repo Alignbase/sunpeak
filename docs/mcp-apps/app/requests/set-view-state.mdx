@@ -1,0 +1,78 @@
+---
+title: "MCP Apps setViewState - Save and Restore View State"
+sidebarTitle: "setViewState"
+description: "Save MCP App View state with the host and restore it from hostContext.viewState after a reload or in a reopened conversation."
+keywords: ["MCP Apps", "ChatGPT Apps", "setViewState", "ui/set-view-state", "viewState", "restore state", "app requests"]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+```ts
+import { App } from "@modelcontextprotocol/ext-apps";
+```
+
+## Overview
+
+`setViewState` asks the host to save a JSON object for this View. The host returns it as `viewState` in [`getHostContext()`](/mcp-apps/app/accessors/get-host-context) the next time it renders the same View. The host does not show it to the model or send it to the MCP server.
+
+<Note>
+  `setViewState` was added in MCP Apps SDK 2.2 and is defined in the draft specification, not the
+  stable `2026-01-26` one. Check `getHostCapabilities()?.viewState` before calling it.
+</Note>
+
+## Signature
+
+```ts
+async setViewState(
+  state: Record<string, unknown> | null,
+  options?: RequestOptions,
+): Promise<Record<string, unknown>>
+```
+
+## Parameters
+
+<ResponseField name="state" type="Record<string, unknown> | null" required>
+  The whole state to save. It replaces any saved state. `null` clears it.
+</ResponseField>
+
+<ResponseField name="options" type="RequestOptions">
+  Optional request configuration such as timeout or abort signal.
+</ResponseField>
+
+## Returns
+
+Resolves once the host has stored the state.
+
+It throws without sending a request when the host does not advertise `viewState` or advertises it as `readOnly`. It also throws when the host refuses the save:
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `-32602` | The host will not store this state, for example because it is larger than `maxBytes` | Do not resend it unchanged |
+| `-32603` | The host cannot store it now | Retry later |
+
+## Usage
+
+```ts
+await app.connect();
+
+const saved = app.getHostContext()?.viewState; // null when nothing is saved
+if (saved?.version === 1) {
+  showTab(String(saved.tab));
+}
+
+// Later, when the user changes something. Debounce frequent changes.
+const viewState = app.getHostCapabilities()?.viewState;
+if (viewState && !viewState.readOnly) {
+  await app.setViewState({ version: 1, tab: "details" });
+}
+```
+
+The host sends `viewState` only during initialization. It does not echo saves through [`onhostcontextchanged`](/mcp-apps/app/event-handlers/onhostcontextchanged).
+
+A View created by a new tool call starts with `null`. Put a version in the state, because an older version of your View may have saved it, and do not save credentials.
+
+## Related
+
+- [`useViewState`](/app-framework/hooks/use-view-state) -- sunpeak React hook that restores state and debounces saves
+- [State Persistence](/mcp-apps/state-persistence) -- choose between View state, model context, and server storage
+- [updateModelContext](/mcp-apps/app/requests/update-model-context) -- share state with the model

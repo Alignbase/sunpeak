@@ -13,7 +13,7 @@ import { App, PostMessageTransport } from "@modelcontextprotocol/ext-apps";
 
 ## Overview
 
-The `App` class provides a framework-agnostic way to build interactive MCP Apps that run inside host applications. In SDK 2.x (current sunpeak releases use 2.1), it extends the split client SDK's `Protocol` class and handles the connection lifecycle, [initialization handshake](/mcp-apps/lifecycle#2-initialization), and bidirectional communication with the host. The class provides DOM-style `addEventListener()` and `removeEventListener()` methods alongside the traditional `on*` setter properties.
+The `App` class provides a framework-agnostic way to build interactive MCP Apps that run inside host applications. In SDK 2.x (current sunpeak releases use 2.2), it extends the split client SDK's `Protocol` class and handles the connection lifecycle, [initialization handshake](/mcp-apps/lifecycle#2-initialization), and bidirectional communication with the host. The class provides DOM-style `addEventListener()` and `removeEventListener()` methods alongside the traditional `on*` setter properties.
 
 <Note>
   MCP Apps SDK 2.0 removed the `ProtocolWithEvents` type. Import `App` or `AppBridge` instead; both
@@ -31,7 +31,7 @@ new App(appInfo, capabilities?, options?)
 </ResponseField>
 
 <ResponseField name="capabilities" type="McpUiAppCapabilities" default="{}">
-  Features this app provides. Set `tools` to expose app-side tools to the host. Set `availableDisplayModes` to declare supported display modes.
+  Features this app provides. Set `tools` to expose app-side tools to the host. `availableDisplayModes` declares supported display modes for older hosts; since SDK 2.2, declare them in the [resource `_meta.ui`](/mcp-apps/server/resource-meta#availabledisplaymodes-and-preferreddisplaymode) too.
 </ResponseField>
 
 <ResponseField name="options" type="AppOptions" default="{ autoResize: true }">

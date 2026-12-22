@@ -142,7 +142,7 @@ chart.on("rendered", () => {
 
 ## Display Modes
 
-Views declare supported display modes in `McpUiAppCapabilities`. Hosts declare the modes they can provide in `hostContext.availableDisplayModes`. The View can request a mode, but the Host decides the final mode.
+Views declare supported display modes in the UI resource's [`_meta.ui.availableDisplayModes`](/mcp-apps/server/resource-meta#availabledisplaymodes-and-preferreddisplaymode), which hosts can read before rendering. SDK 2.2 deprecates the older `McpUiAppCapabilities` field, but keep sending the same list there for hosts that do not read the resource. Hosts declare the modes they can provide in `hostContext.availableDisplayModes`. The View can request a mode, but the Host decides the final mode.
 
 ```ts
 const app = new App(

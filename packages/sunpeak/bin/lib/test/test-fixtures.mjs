@@ -248,6 +248,7 @@ const test = base.extend({
        * @param {Object} [options] - Display options
        * @param {'light' | 'dark'} [options.theme]
        * @param {'inline' | 'pip' | 'fullscreen'} [options.displayMode]
+       * @param {boolean} [options.viewState] - Save and restore view state in the simulated host
        * @param {number} [options.timeout] - Timeout in ms (default: 15s or mcpTimeout from config)
        * @returns {Promise<InspectorResult>}
        */

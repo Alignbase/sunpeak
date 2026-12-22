@@ -90,3 +90,5 @@ export type { AppTool, AppToolsConfig } from './use-app-tools';
 
 // === State management ===
 export { useAppState } from './use-app-state';
+export { useViewState } from './use-view-state';
+export type { UseViewStateOptions } from './use-view-state';

@@ -10,7 +10,7 @@ keywords: ["MCP Apps", "ChatGPT Apps", "React hooks", "app state", "model contex
 
 Manages UI state that is automatically synced to the host via [`updateModelContext`](/mcp-apps/app/requests/update-model-context). Works like React's `useState`, but each update is pushed to the host so the AI model can see it on the next message. Use this for user decisions, selections, or any state the model should be aware of.
 
-The hook starts from `defaultState` whenever the View mounts. It does not restore state after the host recreates the iframe. For durable data, save and reload it through server tools. See [MCP App State Persistence](/mcp-apps/state-persistence).
+The hook starts from `defaultState` whenever the View mounts. It does not restore state after the host recreates the iframe. Use [`useViewState`](/app-framework/hooks/use-view-state) for UI state the host should restore. For durable data, save and reload it through server tools. See [MCP App State Persistence](/mcp-apps/state-persistence).
 
 Use an object-shaped state value. The hook sends it as `updateModelContext().structuredContent`, which the MCP Apps protocol defines as an object.
 

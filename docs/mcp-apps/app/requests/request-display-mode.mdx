@@ -21,7 +21,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 
 These values are defined by the `McpUiDisplayMode` type. See [Core Types](/mcp-apps/types/core-types) for the full type definition.
 
-A View can also declare the modes it supports by passing `availableDisplayModes` in its `McpUiAppCapabilities` (the second argument to the `App` constructor), which the SDK sends in `ui/initialize`:
+Declare the modes your View supports in the UI resource's [`_meta.ui.availableDisplayModes`](/mcp-apps/server/resource-meta#availabledisplaymodes-and-preferreddisplaymode). For hosts that do not read it yet, also pass the same list in `McpUiAppCapabilities` (the second argument to the `App` constructor), which the SDK sends in `ui/initialize`. SDK 2.2 deprecates that field:
 
 ```ts
 const app = new App(

@@ -104,7 +104,7 @@ packages/sunpeak/
 │   ├── claude/               # Claude host shell
 │   │   ├── claude-conversation.tsx   # Claude conversation chrome
 │   │   └── claude-host.ts    # Host registration (theme, capabilities)
-│   ├── hooks/                # React hooks (useApp, useHostContext, useToolData, useAppState, useUpdateModelContext, useAppTools, useCreateSamplingMessage, useRegisterTool, useSendToolListChanged, etc.)
+│   ├── hooks/                # React hooks (useApp, useHostContext, useToolData, useAppState, useUpdateModelContext, useViewState, useAppTools, useCreateSamplingMessage, useRegisterTool, useSendToolListChanged, etc.)
 │   ├── mcp/                  # MCP server (runMCPServer, production-server, resource registration)
 │   ├── host/                 # Host detection (detectHost, isChatGPT, isClaude)
 │   │   └── chatgpt/          # ChatGPT-specific: useUploadFile, useRequestModal, useRequestCheckout
@@ -230,6 +230,7 @@ The inspector reads URL params (parsed in `use-inspector-state.ts`):
 - `sidebar=false` — hides the sidebar, renders only conversation content (useful for headless testing or embedding)
 - `devOverlay=false` — strips the dev overlay from resource HTML (for e2e tests where the overlay could interfere with assertions)
 - `toolInput=<json>` — JSON-encoded tool arguments that override the simulation fixture's default toolInput (used by the `inspector` fixture when `renderTool` receives an `input` argument)
+- `viewState=true` — make the simulated host save and restore view state (`ui/set-view-state`) even when the shell does not advertise it. Stored in `sessionStorage` per server (or embedded app name), host, and simulation (`src/inspector/view-state-store.ts`)
 - `autoRun=true` — call the tool on load when no fixture data exists (set by test fixtures to get results without clicking Run; not set during interactive use)
 
 Template e2e tests use the `mcp` and `inspector` fixtures from `sunpeak/test`, which set `devOverlay: false` automatically. The `dev-overlay.spec.ts` test files (excluded from `sunpeak new` via `dev-` prefix filter in `new.mjs`) test the overlay explicitly and import `createInspectorUrl` directly from `sunpeak/chatgpt`.
@@ -333,17 +334,29 @@ This is the upstream SDK that sunpeak wraps. Upgrades often introduce new `App` 
 - `App` bridges `registerTool()` tools and WebMCP (`document.modelContext`) in both directions by default, and declares the `tools` capability before the handshake when page WebMCP tools exist. `AppProvider` forwards its `options` prop (`AppOptions`, including `webMcpBridge: false`) to the `App` constructor and keeps `autoResize: true` unless set, because the SDK drops that default when any options object is passed. The generated dev/build resource entry does not pass `options`, and a nested `AppProvider` reuses the module-level `App`, so framework apps keep the bridge on and cannot opt out today.
 - The draft spec no longer requires double sandboxed iframes. Keep the inspector's double-iframe layout because ChatGPT and Claude still use a separate sandbox origin.
 
+### MCP Apps SDK 2.2 compatibility
+
+- View state (`ui/set-view-state`), tool `entrypoints`, and resource display modes come from the draft Apps spec. The protocol version stays `2026-01-26`.
+- `useViewState` wraps the SDK hook with the `AppProvider` app. There is no separate `setViewState` hook, because mixing direct saves with `useViewState` overwrites state.
+- The ChatGPT and Claude shells do not advertise `viewState`. Add it to a shell only after verifying the production host; use the `viewState=true` URL param to test. `McpAppHost` advertises the capability only when its `viewState` option is set (`null` means nothing is saved), and a failed storage read must leave it `undefined`.
+- Tool and resource `_meta.ui` fields must pass through both the dev server (`server.ts`) and the production server unchanged, apart from `resourceUri` and `domain`. The inspector does not apply `preferredDisplayMode` or simulate `entrypoints`.
+- `appCapabilities.availableDisplayModes` is deprecated in favor of the resource's `_meta.ui.availableDisplayModes`.
+
 ### MCP TypeScript SDK 2.4+ compatibility
 
 - Keep output data object-shaped for legacy clients. Root `$ref` schemas that resolve to objects now return `structuredContent` directly, without a `result` wrapper. Use valid URI syntax for schema IDs and references.
 - On modern HTTP connections, `x-mcp-header` supports string, integer, and boolean parameters, not number. Use `z.int()` or remove the annotation.
-- Skills over MCP is available through the upstream `ext/skills` subpaths. It is optional and separate from MCP Apps hooks; sunpeak does not automatically publish local skills. `SkillsExtension.attach` is experimental.
+- Skills over MCP is available through the upstream `ext/skills` subpaths. It is optional and separate from MCP Apps hooks; sunpeak does not automatically publish local skills. Since 2.6, pass it as `new McpServer(info, { extensions: [skills] })`; `SkillsExtension.attach` is deprecated.
 - OAuth `scopeForRefresh` is opt-in on an upstream `OAuthClientProvider`. Do not add refresh scopes by default.
 - 2.5: a tool result with `structuredContent` and no `content` gets a text block with the serialized JSON; `content: []` stays empty. Template UI tools rely on this fallback. Tests that check `content` must expect it. The inspector's model chat drops that exact JSON text copy (`isStructuredContentTextFallback` in `inspect.mjs`) so the model sees `structuredContent` once.
 - 2.5: `x-mcp-header` arguments that are objects or arrays, or unsafe integers with a header, are rejected with `HeaderMismatch` (`-32020`).
 - 2.5: upstream `McpServer`, `Client` and the SDK's own `createMcpHandler` accept a `logger` (`SdkLogger`, `debug`/`warn`); sunpeak's `createMcpHandler`/`createHandler` take no `logger` option. sunpeak's production server passes one to `McpServer` only while `setJsonLogging(true)` is on, so SDK diagnostics become JSON lines with `source: "mcp-sdk"`; otherwise the SDK default `console` output stays. Call `setJsonLogging` before creating the server.
 - 2.5: `ToolCallback<typeof input, typeof output>` type-checks `structuredContent` against the output schema. `sunpeak/mcp` re-exports `ToolResultFor`, `ToolStructuredContent`, `ToolResultWithStructuredContent`, `ToolErrorResult` and `SdkLogger`.
 - 2.5 options sunpeak does not expose: `openTelemetry` (off by default; adds `@opentelemetry/api` as an SDK dependency), experimental server/client `extensions` with `Protocol.use` middleware, and OAuth `skipOfflineAccessConsentPrompt`. The inspector keeps the SDK's default consent prompt. Custom servers can use them directly.
+- 2.6: core requests with invalid params return `-32602`, not `-32603`. On modern connections a missing client capability is the JSON-RPC error `-32021`, not an `isError` result.
+- 2.6: the client refetches cached lists and resources when the auth token changes, so `tokens()` runs on cache hits too. Keep it fast.
+- 2.6: host and origin validators read a string as one hostname. Pass an array for several.
+- 2.6: the Tasks (`ext/tasks`) and Events (`ext/events`) extensions are experimental and work only on `2026-07-28` connections. sunpeak's HTTP wrappers use the legacy transport, so sunpeak does not expose them.
 
 ### SDK Export Structure
 

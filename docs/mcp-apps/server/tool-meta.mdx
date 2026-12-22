@@ -71,6 +71,29 @@ For UI-launching tools, this must match a URI registered via [`registerAppResour
 
 **Default:** `["model", "app"]` — both model and app can access.
 
+### `_meta.ui.entrypoints`
+
+<ResponseField name="entrypoints" type="McpUiEntrypoint[]">
+  Ways for the user to open this tool's View from the host's own UI, without a model call. Has an effect only on a tool with a `resourceUri`.
+</ResponseField>
+
+| Type | The user opens the View |
+| --- | --- |
+| `"global"` | As a starting point, such as from a list of apps |
+| `"thread"` | Inside the current conversation |
+
+```ts
+_meta: {
+  ui: {
+    resourceUri: 'ui://shop/cart.html',
+    entrypoints: [{ type: 'global' }],
+  },
+},
+annotations: { readOnlyHint: true },
+```
+
+The host calls the tool with `{}`, so it must work without arguments and should not change anything. Added in SDK 2.2 from the draft specification. Hosts ignore types they do not support, and the sunpeak inspector does not simulate entrypoints.
+
 ## Visibility Examples
 
 ### Model + App (default)
@@ -156,13 +179,14 @@ Hosts enforce visibility rules:
 ## TypeScript Types
 
 ```ts
-import type { McpUiToolMeta, McpUiToolVisibility } from '@modelcontextprotocol/ext-apps';
+import type { McpUiEntrypoint, McpUiToolMeta, McpUiToolVisibility } from '@modelcontextprotocol/ext-apps';
 
 type McpUiToolVisibility = 'model' | 'app';
 
 interface McpUiToolMeta {
   resourceUri?: string;
   visibility?: McpUiToolVisibility[];
+  entrypoints?: McpUiEntrypoint[];
 }
 ```
 

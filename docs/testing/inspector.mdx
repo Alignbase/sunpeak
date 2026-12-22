@@ -167,6 +167,7 @@ The Inspector supports URL parameters for configuring the initial state. This is
 | `prodResources`  | `'true' \| 'false'`                                                       | `'false'`           | Enable Prod Resources mode (dist/ bundles)                                                                                                                    |
 | `sidebar`        | `'true' \| 'false'`                                                       | `'true'`            | Show the inspector sidebar. Set to `false` for headless testing or embedding as a pure resource viewer.                                                       |
 | `devOverlay`     | `'true' \| 'false'`                                                       | `'true'`            | Show the dev overlay (resource timestamp + tool timing) inside resources. Set to `false` in e2e tests to prevent it from interfering with element assertions. |
+| `viewState`      | `'true'`                                                                  | -                   | Make the simulated host save and restore [view state](/app-framework/hooks/use-view-state), which the simulated ChatGPT and Claude hosts do not advertise by default. State lasts for the browser tab, including across reloads. It is saved per simulation, so repeated calls of one tool share it, unlike in a real host. |
 
 ### Example URLs
 
@@ -262,6 +263,7 @@ interface InspectorUrlParams {
   prodResources?: boolean;
   sidebar?: boolean;
   devOverlay?: boolean;
+  viewState?: boolean;
 }
 ```
 

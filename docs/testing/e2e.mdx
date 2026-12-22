@@ -164,7 +164,7 @@ await expect(app.getByText('test')).toBeVisible();
 const result = await inspector.renderTool('show-albums', undefined, { theme: 'dark' });
 ```
 
-The options object accepts `theme`, `displayMode`, `sidebar`, and `timeout`. Per-call timeout overrides the config default.
+The options object accepts `theme`, `displayMode`, `sidebar`, `viewState`, and `timeout`. Pass `viewState: true` to test [`useViewState`](/app-framework/hooks/use-view-state) with a host that saves and restores state across `page.reload()`. State is saved per simulation, so another `renderTool` call for the same tool in one test also restores it. Per-call timeout overrides the config default.
 
 ### Configuring default timeouts
 

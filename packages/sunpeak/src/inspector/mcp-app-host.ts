@@ -1,4 +1,5 @@
 import { SandboxTransport } from './sandbox-transport';
+import { INSPECTOR_VIEW_STATE_MAX_BYTES, type ViewState } from './view-state-store';
 import {
   AppBridge,
   PostMessageTransport,
@@ -39,6 +40,7 @@ const DEFAULT_HOST_CAPABILITIES: McpUiHostCapabilities = {
   message: { text: {} },
   sandbox: {},
   sampling: { tools: {} },
+  viewState: { maxBytes: INSPECTOR_VIEW_STATE_MAX_BYTES },
 };
 
 export interface McpAppHostOptions {
@@ -51,6 +53,19 @@ export interface McpAppHostOptions {
   onMessage?: (role: string, content: unknown[]) => void;
   onOpenLink?: (url: string) => void;
   onUpdateModelContext?: (content: unknown[], structuredContent?: unknown) => void;
+  /**
+   * State saved earlier for this View, or `null` when nothing is saved. The app
+   * receives it once, during `ui/initialize`. The bridge advertises the
+   * `viewState` capability only when this is set, so leave it out when the
+   * host does not store view state or the read failed.
+   */
+  viewState?: ViewState;
+  /**
+   * Store the View's state. Resolve only once it is stored; throw to refuse.
+   * The bridge enforces `maxBytes` and `readOnly` before calling this.
+   * Fixed at construction, so a View can never save into another View's slot.
+   */
+  onSetViewState?: (state: ViewState) => void | Promise<void>;
   onSizeChanged?: (params: { width?: number; height?: number }) => void;
   onLog?: (params: LoggingMessageNotification['params']) => void;
   onCallTool?: (params: CallToolRequest['params']) => CallToolResult | Promise<CallToolResult>;
@@ -94,7 +109,10 @@ export class McpAppHost {
     const hostInfo = options.hostInfo ?? DEFAULT_HOST_INFO;
     const hostCapabilities = options.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
     this.bridge = new AppBridge(null, hostInfo, hostCapabilities, {
-      hostContext: options.hostContext,
+      hostContext:
+        options.viewState === undefined
+          ? options.hostContext
+          : { ...options.hostContext, viewState: options.viewState },
     });
 
     this.bridge.onerror = (error) => console.error('[MCP App]', error.message);
@@ -179,6 +197,21 @@ export class McpAppHost {
       const ack = {};
       debugLog(
         `%c[MCP ↓]%c host → app: %cupdateModelContext ack`,
+        'color:#f9a8d4',
+        'color:inherit',
+        'color:#93c5fd',
+        ack
+      );
+      return ack;
+    };
+
+    const { onSetViewState } = options;
+    this.bridge.onsetviewstate = async ({ state }) => {
+      if (!onSetViewState) throw new Error('No view state store configured');
+      await onSetViewState(state);
+      const ack = {};
+      debugLog(
+        `%c[MCP ↓]%c host → app: %csetViewState ack`,
         'color:#f9a8d4',
         'color:inherit',
         'color:#93c5fd',
