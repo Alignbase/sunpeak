@@ -320,21 +320,21 @@ interface McpUiResourceMeta {
 
 ```typescript
 interface McpUiResourcePermissions {
-  camera?: boolean;
-  microphone?: boolean;
-  geolocation?: boolean;
-  clipboardWrite?: boolean;
+  camera?: {};
+  microphone?: {};
+  geolocation?: {};
+  clipboardWrite?: {};
 }
 ```
 
-The inspector maps these to iframe `allow` attribute directives. Only declared permissions are enabled.
+Set a permission to an empty object to request it. The inspector maps these to iframe `allow` attribute directives. Only declared permissions are enabled.
 
 ##### CSP
 
 ```typescript
 interface McpUiResourceCsp {
   connectDomains?: string[];     // Allowed fetch/XHR/WebSocket origins
-  resourceDomains?: string[];    // Allowed image/media/font origins
+  resourceDomains?: string[];    // Allowed script/style/image/media/font origins
   frameDomains?: string[];       // Allowed nested iframe origins
   baseUriDomains?: string[];     // Allowed base URI origins
 }
@@ -349,7 +349,7 @@ export const resource: ResourceConfig = {
   _meta: {
     ui: {
       prefersBorder: true,
-      permissions: { geolocation: true },
+      permissions: { geolocation: {} },
       csp: {
         connectDomains: ['https://api.mapbox.com'],
         resourceDomains: ['https://tiles.mapbox.com'],

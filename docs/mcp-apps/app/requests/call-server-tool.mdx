@@ -48,6 +48,10 @@ async callServerTool(
   <ResponseField name="signal" type="AbortSignal">
     An `AbortSignal` to cancel the request.
   </ResponseField>
+
+  <ResponseField name="timeout" type="number" default="60000">
+    Milliseconds to wait before the request rejects with an `SdkError` whose `code` is `REQUEST_TIMEOUT`. The host may apply its own, shorter limit to the server call.
+  </ResponseField>
 </ResponseField>
 
 ## Returns
@@ -103,7 +107,7 @@ if (!result.isError && result.structuredContent) {
 
 ### Cancelling a request
 
-Pass an `AbortSignal` to cancel long-running tool calls:
+Pass an `AbortSignal` to stop waiting for a tool call:
 
 ```ts
 const cancelButton = document.querySelector<HTMLButtonElement>("#cancel")!;
@@ -125,6 +129,8 @@ try {
 }
 ```
 
+An aborted request rejects with the same `REQUEST_TIMEOUT` code as a timeout, so check `signal.aborted` to tell them apart. Aborting ends the View's request to the host. It does not guarantee that the server stops working. To run and cancel work that takes minutes, use a [job ID with status and cancel tools](/mcp-apps/long-running-tools).
+
 <Note>
 Tool-level execution errors are returned in the result with `isError: true` rather than throwing exceptions. Transport or protocol failures throw. Always check `result.isError`.
 </Note>
@@ -133,5 +139,6 @@ Tool-level execution errors are returned in the result with `isError: true` rath
 
 - [Requests overview](/mcp-apps/app/requests) -- all available View-to-host request methods
 - [`useCallServerTool`](/app-framework/hooks/use-call-server-tool) -- sunpeak React convenience hook
+- [Long-Running Tools](/mcp-apps/long-running-tools) -- timeouts, polling, progress, and cancellation
 - [registerAppTool](/mcp-apps/server/register-app-tool) -- register tools on the server with UI metadata
 - [Tool `_meta`](/mcp-apps/server/tool-meta) -- visibility and metadata configuration

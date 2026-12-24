@@ -45,7 +45,7 @@ This sequence builds on standard [MCP tool](/mcp-apps/mcp/tools) and [resource](
 
 ## 1. Discovery
 
-The Host learns about tools and their UI resources via the MCP [`tools/list`](/mcp-apps/mcp/tools#discovery-toolslist) call when connecting to the server. Tools with `_meta.ui.resourceUri` are identified as MCP App tools.
+The Host learns about tools and their UI resources via the MCP [`tools/list`](/mcp-apps/mcp/tools#discover-tools-with-tools/list) call when connecting to the server. Tools with `_meta.ui.resourceUri` are identified as MCP App tools.
 
 ```ts
 registerAppTool(server, "weather", {
@@ -99,7 +99,7 @@ The user interacts with the View. The View can:
 | Change display mode | [`requestDisplayMode()`](/mcp-apps/app/requests/request-display-mode) |
 | Send logs | [`sendLog()`](/mcp-apps/app/requests/send-log) |
 
-The Host proxies [tool calls](/mcp-apps/mcp/tools#invocation-toolscall) to the MCP server and forwards responses back to the View.
+The Host proxies [tool calls](/mcp-apps/mcp/tools#invoke-a-tool-with-tools/call) to the MCP server and forwards responses back to the View.
 
 ## 5. Teardown
 

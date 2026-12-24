@@ -80,3 +80,5 @@ function ReviewResource() {
   return <button onClick={handleApply}>Apply Changes</button>;
 }
 ```
+
+The returned function takes no request options. To set a `timeout` or pass an `AbortSignal`, call [`callServerTool()`](/mcp-apps/app/requests/call-server-tool) on the app from [`useApp()`](/app-framework/hooks/use-app). For work that takes minutes, see [Long-Running Tools](/mcp-apps/long-running-tools).

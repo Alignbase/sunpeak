@@ -104,6 +104,8 @@ app.onteardown = async () => {
 
 This example stops on a terminal status, a tool error, or teardown. If your View can stay mounted while hidden, add pause and resume behavior using the visibility signals available in your Host. Handle a tool error or rejected request in the View rather than reading `structuredContent` as a successful status.
 
+For the server side of a job, including cancellation, timeouts, and a React version, see [Long-Running Tools](/mcp-apps/long-running-tools).
+
 ## Load Large Data in Chunks
 
 Large files and large result sets should not go through one model-visible tool response. Split them into app-only requests and render progress in the View.
@@ -254,6 +256,7 @@ Avoid putting full tables, binary data, long logs, or private UI state into `con
 
 - [Forms and User Input](/mcp-apps/forms) - Prefill, validate, and submit forms with app-only tools
 - [Charts and Data Visualization](/mcp-apps/charts) - Plot tool results, match host themes, and share selections with the model
+- [Long-Running Tools](/mcp-apps/long-running-tools) - Start jobs, show progress, and avoid request timeouts
 - [Tool `_meta`](/mcp-apps/server/tool-meta) - Link tools to Views and set visibility
 - [Resource `_meta`](/mcp-apps/server/resource-meta) - Set CSP, permissions, domains, and borders
 - [Tool Results and Model Context](/mcp-apps/server/tool-results-model-context) - Choose between `content`, `structuredContent`, `_meta`, and `updateModelContext`

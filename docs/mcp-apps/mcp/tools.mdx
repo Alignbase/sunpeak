@@ -175,7 +175,7 @@ The optional `execution.taskSupport` field tells clients whether a tool supports
 | `"optional"`  | The caller may request task execution.                         |
 | `"required"`  | The caller must use task execution.                            |
 
-Task support belongs to the core MCP tool contract. It is separate from whether an MCP App tool renders a View.
+This field belongs to the `2025-11-25` tool contract. In `2026-07-28`, Tasks moved to the [`io.modelcontextprotocol/tasks` extension](https://modelcontextprotocol.io/extensions/tasks/overview), where the client declares support on each request and the server decides per call whether to return a task. Neither version changes whether an MCP App tool renders a View. See [Long-Running Tools](/mcp-apps/long-running-tools) for a job pattern that works without Tasks.
 
 ## Related
 

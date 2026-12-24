@@ -1,0 +1,418 @@
+---
+title: 'Long-Running MCP Tools: Timeouts, Progress, and Cancellation'
+sidebarTitle: 'Long-Running Tools'
+description: 'Run MCP tools that take minutes without hitting request timeouts. Return a job ID, poll status from an MCP App, show a progress bar, cancel from the UI, and choose between polling, MCP progress notifications, and the Tasks extension.'
+keywords:
+  [
+    'long-running MCP tools',
+    'MCP tool timeout',
+    'MCP progress notifications',
+    'MCP request timeout',
+    'MCP async tool',
+    'MCP Tasks extension',
+    'MCP App progress bar',
+    'MCP tool cancellation',
+    'MCP background job',
+    'resetTimeoutOnProgress',
+  ]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+A tool call that takes minutes often fails even when the work succeeds. The client stops waiting, the model reports an error, and the job may keep running on your server. For exports, report builds, deployments, and media processing, start the work in one tool call and let an MCP App follow it with short status calls.
+
+## Why Long Tool Calls Time Out
+
+Each request between the View, Host, and server has its own time limit. The shortest one wins.
+
+| Layer | Limit |
+| --- | --- |
+| View to Host | `callServerTool()` rejects after 60 seconds unless you pass `timeout`. |
+| Host to MCP server | Set by the Host. Clients built on the MCP TypeScript SDK default to 60 seconds. Your server can't change it. |
+| Proxies and serverless platforms | Load balancers, gateways, and function runtimes have their own request limits. |
+
+Raising the View's `timeout` changes only the first row. Design the tool so that no single request is long.
+
+## Choose an Approach
+
+| Approach | Use it when | Limits |
+| --- | --- | --- |
+| Job ID and polling | Work can take longer than a few seconds, or must survive a closed View | You store job state. Works on any Host that proxies server tools. |
+| [Progress notifications](#send-progress-notifications) | One request finishes within the client's time limit and you want updates along the way | The client must ask for progress, and the response must stream. Hosts don't have to show it or relay it to the View. |
+| [Tasks extension](#mcp-tasks-extension) | You control the client, or know it supports Tasks | Experimental in the TypeScript SDK. Needs MCP `2026-07-28` on both sides. |
+
+Use a job ID and polling by default. It needs only ordinary tool calls.
+
+```mermaid
+sequenceDiagram
+    participant Model
+    participant View
+    participant Host
+    participant Server
+    Model->>Host: tools/call start-export
+    Host->>Server: tools/call start-export
+    Server-->>Host: jobId (returns right away)
+    Host->>View: ui/notifications/tool-result
+    loop Until the job ends
+        View->>Host: tools/call get-export
+        Host->>Server: tools/call get-export
+        Server-->>Host: status and percent
+        Host-->>View: status and percent
+    end
+    View->>Host: ui/update-model-context (outcome)
+```
+
+## Return a Job ID
+
+Split the work into three tools:
+
+| Tool | Visibility | Job |
+| --- | --- | --- |
+| `start-export` | `["model", "app"]` (default) | Queues the work, returns `jobId`, and opens the View. |
+| `get-export` | `["model", "app"]` (default) | Reads the current status. Keep it model-visible so the model can answer "is it done yet?" |
+| `cancel-export` | `["app"]` | Stops the job when the user clicks Cancel. |
+
+In a sunpeak project, each one is a [tool file](/app-framework/tools/tool-file):
+
+```ts
+// src/tools/start-export.ts
+import { z } from 'zod';
+import type { AppToolConfig } from 'sunpeak/mcp';
+import { jobs } from '../lib/jobs';
+
+export const tool: AppToolConfig = {
+  resource: 'export',
+  title: 'Start Export',
+  description:
+    'Start exporting orders for a year and show live progress. Returns immediately with a job ID. The export keeps running after this call.',
+  annotations: { readOnlyHint: false, destructiveHint: false },
+};
+
+export const schema = {
+  year: z.int().describe('Calendar year to export, such as 2026'),
+};
+
+type Args = z.infer<z.ZodObject<typeof schema>>;
+
+export default async function ({ year }: Args) {
+  const job = await jobs.create({ year });
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: `Export ${job.jobId} started for ${year}. It is still running. The user can follow progress in the app.`,
+      },
+    ],
+    structuredContent: { jobId: job.jobId },
+  };
+}
+```
+
+```ts
+// src/tools/get-export.ts
+import { z } from 'zod';
+import type { AppToolConfig } from 'sunpeak/mcp';
+import { jobs } from '../lib/jobs';
+
+export const tool: AppToolConfig = {
+  title: 'Get Export Status',
+  description: 'Read the current status of an export job.',
+  annotations: { readOnlyHint: true },
+  _meta: { ui: { visibility: ['model', 'app'] } },
+};
+
+export const schema = { jobId: z.string().describe('Job ID returned by start-export') };
+
+type Args = z.infer<z.ZodObject<typeof schema>>;
+
+export default async function ({ jobId }: Args) {
+  const job = await jobs.get(jobId);
+  if (!job) {
+    return {
+      isError: true,
+      content: [{ type: 'text' as const, text: `Export ${jobId} was not found. Start a new export.` }],
+    };
+  }
+  const { status, percent, message, downloadUrl } = job;
+  return {
+    content: [{ type: 'text' as const, text: `Export ${jobId}: ${status}, ${percent}%. ${message}` }],
+    structuredContent: { jobId, status, percent, message, downloadUrl },
+  };
+}
+```
+
+`cancel-export` has the same shape as `get-export`, with `visibility: ['app']` and `destructiveHint: true`. On a standalone server, register the same three tools with [`registerAppTool`](/mcp-apps/server/register-app-tool).
+
+`jobs` is your own code: a database table or a queue that a worker reads.
+
+<Warning>
+  Don't keep jobs in a module-level `Map`. `sunpeak build` bundles each tool file separately, so
+  `start-export` and `get-export` would each get their own copy of the map. It would work in `sunpeak
+  dev` and report "not found" in production. Multiple server instances and restarts break it too.
+</Warning>
+
+A few rules keep this reliable:
+
+- **Say that the work is still running.** The model reads `content`. If it says only "Export started", the model may tell the user the export is finished.
+- **Don't start the work in the request handler on serverless platforms.** The runtime can freeze or stop after the response. Hand the job to a queue or a workflow service.
+- **Check ownership on every status and cancel call.** A job ID is not proof of access. Compare the job's owner to the authenticated user, and use random IDs.
+- **Handle retries.** A Host or model can call `start-export` twice. If a duplicate job is costly, return the running job for the same user and arguments.
+
+## Show Progress in the View
+
+Schedule the next poll after the current one returns so slow responses can't overlap. Stop when the job ends, and back off when a request fails.
+
+```tsx
+// src/resources/export/export.tsx
+import { useEffect, useState } from 'react';
+import { useApp, useCallServerTool, useToolData, useUpdateModelContext } from 'sunpeak';
+import type { ResourceConfig } from 'sunpeak';
+
+export const resource: ResourceConfig = { description: 'Export progress' };
+
+type Job = {
+  jobId: string;
+  status: 'working' | 'completed' | 'failed' | 'cancelled';
+  percent: number;
+  message: string;
+  downloadUrl?: string;
+};
+
+function useJob(jobId: string | undefined) {
+  const app = useApp();
+  const callServerTool = useCallServerTool();
+  const [job, setJob] = useState<Job>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    if (!app || !jobId) return;
+    let stopped = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function poll() {
+      let delay = 2000;
+      try {
+        const result = await callServerTool({ name: 'get-export', arguments: { jobId } });
+        if (stopped) return;
+        if (!result || result.isError) {
+          setError(result?.content?.find((c) => c.type === 'text')?.text ?? 'Status unavailable.');
+          return; // The server answered: this job can't be read. Stop polling.
+        }
+        const next = result.structuredContent as Job;
+        failures = 0;
+        setError(undefined);
+        setJob(next);
+        if (next.status !== 'working') return;
+      } catch {
+        if (stopped) return;
+        failures += 1;
+        setError('Connection lost. Retrying...');
+        delay = Math.min(30_000, 2000 * 2 ** failures);
+      }
+      timer = setTimeout(poll, delay);
+    }
+
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [app, callServerTool, jobId]);
+
+  return { job, error };
+}
+
+export function ExportResource() {
+  const { output, isError } = useToolData<{ year: number }, { jobId: string }>();
+  const callServerTool = useCallServerTool();
+  const updateModelContext = useUpdateModelContext();
+  const [cancelling, setCancelling] = useState(false);
+  const { job, error } = useJob(isError ? undefined : output?.jobId);
+
+  const status = job?.status;
+  const jobId = job?.jobId;
+  useEffect(() => {
+    if (!jobId || !status || status === 'working') return;
+    updateModelContext({
+      content: [{ type: 'text', text: `Export ${jobId} ended with status: ${status}.` }],
+    }).catch(() => {
+      // The job outcome doesn't depend on the host accepting this.
+    });
+  }, [jobId, status, updateModelContext]);
+
+  if (isError) return <p role="alert">The export could not be started.</p>;
+  if (!job) return <p role="status">{error ?? 'Starting export...'}</p>;
+
+  return (
+    <section>
+      <label>
+        Export progress <progress max={100} value={job.percent} />
+      </label>
+      <p role="status">{error ?? `${job.status}: ${job.message}`}</p>
+      {job.status === 'working' && (
+        <button
+          disabled={cancelling}
+          onClick={async () => {
+            setCancelling(true);
+            try {
+              const result = await callServerTool({
+                name: 'cancel-export',
+                arguments: { jobId: job.jobId },
+              });
+              if (result?.isError) setCancelling(false);
+            } catch {
+              setCancelling(false);
+            }
+          }}
+        >
+          {cancelling ? 'Cancelling...' : 'Cancel export'}
+        </button>
+      )}
+    </section>
+  );
+}
+```
+
+For the same loop without React, see [Poll Live Data Deliberately](/mcp-apps/patterns#poll-live-data-deliberately). Once the job completes, offer the file with [`downloadFile()`](/mcp-apps/app/requests/download-file) or [`openLink()`](/mcp-apps/app/requests/open-link).
+
+The job lives on the server, so the View can close at any time. If the Host renders the View again with the same tool result, it reads the same `jobId` and picks up the current status. Don't cancel the job in `onteardown`: the user may only have scrolled away.
+
+### Tell the Model When the Job Ends
+
+The model doesn't see status calls made by the View. Pick one:
+
+- [`updateModelContext()`](/mcp-apps/app/requests/update-model-context) makes the outcome available on the next turn without starting a response. Send it once, when the job ends, not on every poll.
+- [`sendMessage()`](/mcp-apps/app/requests/send-message) adds a user message and asks the model to respond now. Use it only when the user asked for a follow-up step, such as "summarize the report when it's ready".
+
+## Cancel the Job, Not Just the Request
+
+Aborting a request and cancelling a job are different actions.
+
+Passing an `AbortSignal` to [`callServerTool()`](/mcp-apps/app/requests/call-server-tool#cancelling-a-request) stops the View from waiting. The Host decides whether to pass that on to your server. For a job that already returned an ID, there is no open request left to abort, so give the user a cancel tool.
+
+Cancellation can lose a race with completion. Have `cancel-export` record the request, let the worker stop at a safe point, and keep polling until the status is `cancelled` or `completed`.
+
+For work inside a single request, pass `extra.mcpReq.signal` to `fetch` and other cancellable calls. Don't rely on it alone: with sunpeak's `--stateless` mode, a `notifications/cancelled` message reaches a different server instance than the call it refers to, and the handler's signal doesn't fire.
+
+## Send Progress Notifications
+
+Core MCP also has [progress notifications](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress). A client that wants updates puts a `progressToken` in the request's `_meta`, and the server may send `notifications/progress` while it works:
+
+```ts
+export default async function ({ files }: Args, extra: ToolHandlerExtra) {
+  const progressToken = extra.mcpReq._meta?.progressToken;
+
+  for (const [index, file] of files.entries()) {
+    await processFile(file, { signal: extra.mcpReq.signal });
+    if (progressToken !== undefined) {
+      await extra.mcpReq.notify({
+        method: 'notifications/progress',
+        params: {
+          progressToken,
+          progress: index + 1,
+          total: files.length,
+          message: `Processed ${file}`,
+        },
+      });
+    }
+  }
+
+  return { content: [{ type: 'text' as const, text: `Processed ${files.length} files.` }] };
+}
+```
+
+`progress` must increase with each notification, and you must stop sending once the call returns.
+
+<Warning>
+  Progress needs a streaming response. sunpeak's production server replies with plain JSON by
+  default, which drops progress notifications without an error. Start it with [`sunpeak start
+  --sse`](/app-framework/cli/start), or set `enableJsonResponse: false` in [`createMcpHandler` or
+  `createHandler`](/app-framework/tools/production-server).
+</Warning>
+
+Progress doesn't extend a deadline by itself. In a TypeScript SDK client, the timer resets only if the caller opts in:
+
+```ts
+const result = await client.callTool(
+  { name: 'process-files', arguments: { files } },
+  {
+    onprogress: ({ progress, total, message }) => console.log(progress, total, message),
+    timeout: 60_000,
+    resetTimeoutOnProgress: true,
+    maxTotalTimeout: 10 * 60_000,
+  },
+);
+```
+
+That choice belongs to the Host, not to your server. The MCP Apps specification doesn't define how a Host relays progress to a View, so don't build a View's progress bar on it.
+
+## MCP Tasks Extension
+
+Tasks put the same start, poll, and cancel flow into the protocol. The server answers `tools/call` with `resultType: "task"`, a `taskId`, and a suggested `pollIntervalMs`. The client then calls `tasks/get` until the status is `completed`, `failed`, or `cancelled`, and can call `tasks/cancel`.
+
+In MCP `2025-11-25`, Tasks were an experimental part of the core protocol. For `2026-07-28` they moved to the [`io.modelcontextprotocol/tasks` extension](https://modelcontextprotocol.io/extensions/tasks/overview), which the client must declare on each request. A server must not return a task to a client that didn't declare it, so you still need a job ID fallback for other clients.
+
+The MCP TypeScript SDK 2.6 ships the extension under experimental `ext/tasks` subpaths. sunpeak's HTTP server wrappers use the `2025-11-25` transport and don't serve it. See [MCP 2026-07-28 for MCP Apps](/mcp-apps/mcp/2026-07-28).
+
+The status names in this guide match the Tasks names, which makes a later move easier.
+
+## Test Job States
+
+Mock the status tool with `serverTools` in a [simulation](/testing/simulations), so each state renders without a backend:
+
+```json
+{
+  "tool": "start-export",
+  "userMessage": "Export my 2026 orders",
+  "toolInput": { "year": 2026 },
+  "toolResult": { "structuredContent": { "jobId": "job-running" } },
+  "serverTools": {
+    "get-export": {
+      "content": [{ "type": "text", "text": "Export job-running: working, 40%." }],
+      "structuredContent": {
+        "jobId": "job-running",
+        "status": "working",
+        "percent": 40,
+        "message": "Exported 4,000 of 10,000 orders"
+      }
+    },
+    "cancel-export": { "content": [{ "type": "text", "text": "Cancellation requested." }] }
+  }
+}
+```
+
+Save it as `tests/simulations/export-running.json`, then assert on the View:
+
+```ts
+import { test, expect } from 'sunpeak/test';
+
+test('shows progress and requests cancellation', async ({ inspector }) => {
+  const result = await inspector.renderTool('export-running');
+  const app = result.app();
+
+  await expect(app.getByRole('status')).toContainText('4,000 of 10,000');
+  await app.getByRole('button', { name: 'Cancel export' }).click();
+  await expect(app.getByRole('button', { name: 'Cancelling...' })).toBeDisabled();
+});
+```
+
+Add simulations for `completed`, `failed`, and an unknown job. To run the real handlers from start to finish, pass tool input: `inspector.renderTool('start-export', { year: 2026 })`.
+
+## Checklist
+
+- `start-*` returns within a few seconds with a job ID, and its text says the work is still running.
+- Job state lives in shared storage, not server memory.
+- Status and cancel tools check that the caller owns the job.
+- The View waits for each poll to finish, backs off on failures, and stops on a final status.
+- The user can cancel, and the View shows the final status instead of assuming it.
+- The model is told the outcome once.
+- Progress notifications, if you use them, run over SSE and are not the only way to see status.
+
+## Related
+
+- [Patterns](/mcp-apps/patterns) for app-only tools and chunked data
+- [Error Handling](/mcp-apps/error-handling) for `isError`, rejected requests, and timeouts
+- [State Persistence](/mcp-apps/state-persistence) for restoring a View
+- [`callServerTool()`](/mcp-apps/app/requests/call-server-tool) for request options
+- [Deployment](/app-framework/guides/deployment) for serverless and multi-instance servers

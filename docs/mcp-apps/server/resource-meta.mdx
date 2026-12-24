@@ -54,7 +54,7 @@ registerAppResource(server, "Music Player", "ui://music/player.html", {
 <Accordion title="Advanced: listing-level vs content-item">
 When using [`registerAppResource`](/mcp-apps/server/register-app-resource), you can set `_meta` in two places:
 
-1. **Listing-level** — in the config object. Hosts see this in the [`resources/list`](/mcp-apps/mcp/resources#discovery-resourceslist) response at connection time.
+1. **Listing-level** — in the config object. Hosts see this in the [`resources/list`](/mcp-apps/mcp/resources#discover-resources-with-resources/list) response at connection time.
 2. **Content-item level** — on individual `contents[]` items returned by the read callback. Content-item values take precedence.
 
 Use content-item metadata for values that affect the rendered iframe. Listing-level metadata is useful as a static hint during discovery, but a host that renders a View reads the resource content and should apply the content-item metadata.

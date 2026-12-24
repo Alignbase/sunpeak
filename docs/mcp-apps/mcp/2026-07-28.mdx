@@ -97,7 +97,7 @@ The View method [`createSamplingMessage()`](/mcp-apps/app/requests/create-sampli
 - Every result includes `resultType`, normally `"complete"`.
 - `structuredContent` may be any JSON value when its `outputSchema` permits it. See [MCP structuredContent, content, and _meta](/mcp-apps/server/content-structuredcontent-meta#json-values-and-protocol-versions) for legacy and MCP Apps compatibility.
 - `subscriptions/listen` replaces the HTTP GET notification stream and `resources/subscribe` methods.
-- Tasks moved from the core protocol to the `io.modelcontextprotocol/tasks` extension. MCP TypeScript SDK 2.6 implements it under the experimental `ext/tasks` subpaths.
+- Tasks moved from the core protocol to the `io.modelcontextprotocol/tasks` extension. MCP TypeScript SDK 2.6 implements it under the experimental `ext/tasks` subpaths. See [Long-Running Tools](/mcp-apps/long-running-tools) for how Tasks compare with polling and progress notifications.
 - SDK 2.6 also adds the experimental Events extension under `ext/events`. Both extensions work only on `2026-07-28` connections, so sunpeak's HTTP wrappers do not serve them.
 - Core Roots, Sampling, and Logging are deprecated for new implementations. Their MCP Apps counterparts follow the Apps specification, not the deprecated core server APIs.
 
