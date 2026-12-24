@@ -411,6 +411,7 @@
               "mcp-apps/forms",
               "mcp-apps/charts",
               "mcp-apps/error-handling",
+              "mcp-apps/long-running-tools",
               "mcp-apps/testing",
               "mcp-apps/faq",
               "mcp-apps/troubleshooting"

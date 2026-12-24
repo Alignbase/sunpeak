@@ -176,7 +176,7 @@ async function refresh(orderId: string) {
 }
 ```
 
-Local SDK failures are `SdkError` with string codes such as `REQUEST_TIMEOUT` and `CONNECTION_CLOSED`. JSON-RPC errors from the host are `ProtocolError` with numeric codes. Match on `code`, not on message text; see [SDK v2 migration](/mcp-apps/sdk-v2-migration#update-error-handling). Requests time out after 60 seconds by default. Pass `{ timeout }` or `{ signal }` as the second argument to change that or to cancel from the UI; see [`callServerTool()`](/mcp-apps/app/requests/call-server-tool#cancelling-a-request).
+Local SDK failures are `SdkError` with string codes such as `REQUEST_TIMEOUT` and `CONNECTION_CLOSED`. Aborting a request with a `signal` also rejects with `REQUEST_TIMEOUT`, so check `signal.aborted` first if the user can cancel. JSON-RPC errors from the host are `ProtocolError` with numeric codes. Match on `code`, not on message text; see [SDK v2 migration](/mcp-apps/sdk-v2-migration#update-error-handling). Requests time out after 60 seconds by default. Pass `{ timeout }` or `{ signal }` as the second argument to change that or to cancel from the UI; see [`callServerTool()`](/mcp-apps/app/requests/call-server-tool#cancelling-a-request). For work that takes minutes, return a job ID and poll instead; see [Long-Running Tools](/mcp-apps/long-running-tools).
 
 **Host-mediated actions** report a declined request in the result. [`openLink()`](/mcp-apps/app/requests/open-link), [`sendMessage()`](/mcp-apps/app/requests/send-message), and [`downloadFile()`](/mcp-apps/app/requests/download-file) resolve with `isError: true` when the host or user declines. Give the user a fallback, such as showing the URL or copying the text:
 

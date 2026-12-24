@@ -13,7 +13,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 
 ## Overview
 
-`createSamplingMessage` lets the View ask the host to run an LLM completion via standard MCP [`sampling/createMessage`](https://modelcontextprotocol.io/specification/server/sampling). The host owns the model connection, so apps don't ship their own API keys and don't pick the model — the user's host does.
+`createSamplingMessage` lets the View ask the host to run an LLM completion via standard MCP [`sampling/createMessage`](https://modelcontextprotocol.io/specification/2025-11-25/client/sampling). The host owns the model connection, so apps don't ship their own API keys and don't pick the model — the user's host does.
 
 <Note>
   This View-to-Host method remains part of the MCP Apps `2026-01-26` protocol. Core MCP
@@ -87,7 +87,7 @@ The two overloads differ only in result shape: when `params.tools` is set, the r
   </ResponseField>
 
   <ResponseField name="toolChoice" type="ToolChoice">
-    How tools are selected (`"auto"`, `"any"`, `"none"`, or a named choice). Requires the `sampling.tools` host capability.
+    How tools are selected: `{ mode: "auto" }` (default), `{ mode: "required" }`, or `{ mode: "none" }`. Requires the `sampling.tools` host capability.
   </ResponseField>
 </ResponseField>
 
@@ -225,7 +225,8 @@ try {
   );
   render(result.content);
 } catch (err) {
-  if ((err as Error).name === "AbortError") return;
+  // An aborted request rejects with an SdkError, not a DOM AbortError.
+  if (controller.signal.aborted) return;
   throw err;
 }
 ```
@@ -252,4 +253,4 @@ If the answer can be computed deterministically, prefer `callServerTool`. Use sa
 - [Requests overview](/mcp-apps/app/requests) — all View-to-host request methods
 - [`useCreateSamplingMessage`](/app-framework/hooks/use-create-sampling-message) — sunpeak React convenience hook
 - [`McpUiHostCapabilities`](/mcp-apps/types/core-types#mcpuihostcapabilities) — capability detection for `sampling` and `sampling.tools`
-- [MCP sampling specification](https://modelcontextprotocol.io/specification/server/sampling) — upstream protocol definition
+- [MCP sampling specification](https://modelcontextprotocol.io/specification/2025-11-25/client/sampling) — upstream protocol definition

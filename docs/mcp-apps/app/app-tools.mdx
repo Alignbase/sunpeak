@@ -119,7 +119,7 @@ Register handlers and tools **before** calling [`connect()`](/mcp-apps/app/app-c
 
 ## 3. Handle tool calls
 
-When the host calls one of the View's tools, it arrives in [`oncalltool`](/mcp-apps/app/event-handlers/oncalltool). Return a [`CallToolResult`](/mcp-apps/mcp/tools#results) with `content` (for the model) and optional `structuredContent` (for any UI that reads it).
+When the host calls one of the View's tools, it arrives in [`oncalltool`](/mcp-apps/app/event-handlers/oncalltool). Return a [`CallToolResult`](/mcp-apps/mcp/tools#return-tool-results) with `content` (for the model) and optional `structuredContent` (for any UI that reads it).
 
 ```ts
 app.oncalltool = async (params) => {
@@ -210,7 +210,7 @@ In React, pass `webMcpBridge: false` to [`useApp`](/mcp-apps/react/use-app). The
 
 ## Tool visibility — model, app, or both
 
-The `_meta.ui.visibility` array on a tool controls who can call it: `"model"`, `"app"`, or both. App-side tools that are surfaced to the model should remain `["model", "app"]` (the default). Set `["app"]` for tools that are pure UI plumbing (refresh buttons, pagination) and shouldn't clutter the model's tool list. See [Tool `_meta`](/mcp-apps/server/tool-meta#visibility) for the full discussion.
+The `_meta.ui.visibility` array on a tool controls who can call it: `"model"`, `"app"`, or both. App-side tools that are surfaced to the model should remain `["model", "app"]` (the default). Set `["app"]` for tools that are pure UI plumbing (refresh buttons, pagination) and shouldn't clutter the model's tool list. See [Tool `_meta`](/mcp-apps/server/tool-meta#_meta-ui-visibility) for the full discussion.
 
 ```ts
 app.registerTool(

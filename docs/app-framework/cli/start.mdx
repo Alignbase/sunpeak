@@ -29,7 +29,7 @@ Tools are registered with the MCP protocol using `registerAppTool` from the MCP 
 | `--port <number>` | `-p` | Server port (default: 8000, also respects `PORT` env var) |
 | `--host <address>` | | Bind address (default: `0.0.0.0`, also respects `HOST` env var) |
 | `--json-logs` | | Output structured JSON lines to stdout/stderr |
-| `--sse` | | Use SSE streaming instead of JSON responses (default: JSON) |
+| `--sse` | | Use SSE streaming instead of JSON responses (default: JSON). Required for [progress notifications](/mcp-apps/long-running-tools#send-progress-notifications) |
 | `--sse-keep-alive-ms <number>` | | SSE keep-alive interval in milliseconds when `--sse` is enabled (default: 15000, also respects `SUNPEAK_SSE_KEEP_ALIVE_MS`; `0` disables keep-alives) |
 | `--stateless` | | Stateless v1 transport mode: no session tracking and a fresh server per request. This does not enable the MCP `2026-07-28` protocol. For serverless and horizontally-scaled deployments. See [Deployment Guide](/app-framework/guides/deployment#serverless--edge-deployment). |
 

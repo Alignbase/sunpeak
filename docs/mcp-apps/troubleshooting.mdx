@@ -55,6 +55,8 @@ Check the result from `tools/call`. Put data the View needs in `structuredConten
 
 For a View-initiated `callServerTool()` request, confirm the tool exists on the same MCP server and its `_meta.ui.visibility` includes `"app"`. A tool with `visibility: ["model"]` cannot be called by the View. An app-only helper uses `visibility: ["app"]` so the model does not see it. See [tool visibility](/mcp-apps/server/tool-meta) and [`callServerTool()`](/mcp-apps/app/requests/call-server-tool).
 
+If a call fails after about 60 seconds, a client or host request limit probably ended it. Return a job ID and poll for status; see [Long-Running Tools](/mcp-apps/long-running-tools).
+
 ## Reproduce the failure locally
 
 Run `sunpeak inspect --server <your-mcp-url>` and call the same tool. Compare `tools/list`, `resources/read`, the tool result, browser console, and failed requests. If it works in the inspector but fails in a real host, compare the host's advertised capabilities and its actual CSP or permission decision. The [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) defines the tool, resource, and View handshake requirements; hosts may apply additional restrictions.

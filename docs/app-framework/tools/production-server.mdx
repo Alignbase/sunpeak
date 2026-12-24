@@ -62,7 +62,7 @@ app.listen(3000);
 ### `ProductionServerConfig`
 
 <ResponseField name="name" type="string" default="sunpeak-app">
-  Server name reported to hosts during [MCP handshake](/mcp-apps/mcp/overview#connection-lifecycle).
+  Server name reported to hosts during [MCP handshake](/mcp-apps/mcp/overview#sunpeak-connection-lifecycle).
 </ResponseField>
 
 <ResponseField name="version" type="string" default="0.1.0">
@@ -111,8 +111,9 @@ app.listen(3000);
 
 <ResponseField name="enableJsonResponse" type="boolean" default="true">
   Respond with JSON instead of SSE streams. Recommended for serverless environments (Lambda,
-  Workers, Vercel Edge) where holding open SSE connections is unreliable. Set to `false` if you need
-  SSE streaming for long-running tool calls.
+  Workers, Vercel Edge) where holding open SSE connections is unreliable. Progress
+  notifications are dropped in this mode. Set to `false` if you need SSE streaming for [progress
+  updates](/mcp-apps/long-running-tools#send-progress-notifications).
 </ResponseField>
 
 <ResponseField name="sseKeepAliveMs" type="number" default="15000">

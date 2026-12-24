@@ -56,7 +56,7 @@ _meta: {
 }
 ```
 
-For UI-launching tools, this must match a URI registered via [`registerAppResource`](/mcp-apps/server/register-app-resource). When the host invokes the tool, it calls [`resources/read`](/mcp-apps/mcp/resources#reading-resourcesread) with this URI to fetch the HTML content, then renders it in a sandboxed iframe.
+For UI-launching tools, this must match a URI registered via [`registerAppResource`](/mcp-apps/server/register-app-resource). When the host invokes the tool, it calls [`resources/read`](/mcp-apps/mcp/resources#read-resources-with-resources/read) with this URI to fetch the HTML content, then renders it in a sandboxed iframe.
 
 ### `_meta.ui.visibility`
 
@@ -169,7 +169,7 @@ registerAppTool(
 Hosts enforce visibility rules:
 
 - The host **MUST NOT** include tools with `visibility: ["app"]` in the agent's tool list.
-- The host **MUST** reject [`tools/call`](/mcp-apps/mcp/tools#invocation-toolscall) requests from Views for tools that don't include `"app"` in visibility.
+- The host **MUST** reject [`tools/call`](/mcp-apps/mcp/tools#invoke-a-tool-with-tools/call) requests from Views for tools that don't include `"app"` in visibility.
 - Cross-server tool calls are always blocked for app-only tools. A View can only call app-visible tools on its **own** MCP server.
 
 ## Metadata Normalization
