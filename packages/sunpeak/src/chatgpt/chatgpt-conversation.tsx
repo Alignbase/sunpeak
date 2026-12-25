@@ -81,7 +81,6 @@ function ChatComposer({
           backgroundColor: 'var(--sim-bg-reply-input, var(--color-background-secondary))',
           color: 'var(--color-text-primary)',
           border: compact ? 'none' : '1px solid var(--color-border-tertiary)',
-          // @ts-expect-error -- corner-shape is a newer CSS property (squircle)
           cornerShape: 'superellipse',
         }}
         onKeyDown={(event) => {
@@ -297,7 +296,6 @@ export function Conversation({
                               backgroundColor:
                                 'var(--sim-bg-user-bubble, var(--color-background-tertiary))',
                               color: 'var(--sim-text-user-bubble, var(--color-text-primary))',
-                              // @ts-expect-error -- corner-shape is a newer CSS property (squircle)
                               cornerShape: 'superellipse',
                             }}
                           >
@@ -444,7 +442,6 @@ export function Conversation({
                             backgroundColor:
                               'var(--sim-bg-user-bubble, var(--color-background-tertiary))',
                             color: 'var(--sim-text-user-bubble, var(--color-text-primary))',
-                            // @ts-expect-error -- corner-shape is a newer CSS property (squircle)
                             cornerShape: 'superellipse',
                           }}
                         >
