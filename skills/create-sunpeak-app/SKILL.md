@@ -202,7 +202,7 @@ export const schema = {
   action: z.string().describe('Action identifier (e.g., "place_order", "apply_changes")'),
   confirmed: z.boolean().describe('Whether the user confirmed'),
   decidedAt: z.string().describe('ISO timestamp of decision'),
-  payload: z.record(z.unknown()).optional().describe('Domain-specific data'),
+  payload: z.record(z.string(), z.unknown()).optional().describe('Domain-specific data'),
 };
 
 type Args = z.infer<z.ZodObject<typeof schema>>;

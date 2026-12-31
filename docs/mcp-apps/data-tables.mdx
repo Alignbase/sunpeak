@@ -1,0 +1,490 @@
+---
+title: 'MCP App Data Tables: Sorting, Filtering, and Pagination'
+sidebarTitle: 'Data Tables'
+description: 'Build an interactive data table in an MCP App for ChatGPT and Claude. Page, sort, and filter rows on the server with app-only tools, share selected rows with the model, export CSV, and test the table.'
+keywords:
+  [
+    'MCP App data table',
+    'MCP App table',
+    'MCP Apps pagination',
+    'MCP tool pagination',
+    'ChatGPT App table',
+    'Claude App table',
+    'MCP App sort and filter',
+    'interactive table in ChatGPT',
+    'MCP large result set',
+    'MCP App CSV export',
+  ]
+---
+
+<Badge color="green">MCP Apps SDK</Badge>
+
+Use a data table when a tool returns rows the user wants to sort, filter, page through, or pick from. The model only needs a summary and a few rows. The View loads the rest through an app-only tool, so paging does not spend model tokens or start a new model turn.
+
+## Data Flow
+
+| Step | Who | What happens |
+| --- | --- | --- |
+| 1 | Model | Calls `show-orders`, optionally with a filter or sort. |
+| 2 | Server | Returns the first page in `structuredContent` and a summary in `content`. |
+| 3 | View | Renders the page from the tool result. It does not fetch it again. |
+| 4 | View | Calls the app-only `list-orders` tool when the user sorts, filters, or changes page. |
+| 5 | View | Sends selected rows to the model with [`updateModelContext`](/mcp-apps/app/requests/update-model-context). |
+
+### Where to Sort and Filter
+
+| Data size | Approach |
+| --- | --- |
+| All rows fit in one small result (up to about 100) | Send them once and sort in the View. |
+| More rows than that | Sort, filter, and page on the server. Sorting only the loaded page gives wrong results. |
+
+## Define One Query and One Page Shape
+
+Both tools take the same query and return the same page. Put the schemas and the query function in one module:
+
+```ts
+// src/lib/orders.ts
+import { z } from 'zod';
+import { db } from './db';
+
+export const PAGE_SIZE = 25;
+
+// Every value the client can sort or filter by is listed here.
+export const orderQuery = {
+  status: z.enum(['all', 'open', 'shipped', 'cancelled']).default('all'),
+  sortBy: z.enum(['createdAt', 'customer', 'total']).default('createdAt'),
+  sortDir: z.enum(['asc', 'desc']).default('desc'),
+  page: z.int().min(1).default(1),
+};
+
+export const ordersPage = {
+  rows: z.array(
+    z.object({
+      id: z.string(),
+      customer: z.string(),
+      status: z.enum(['open', 'shipped', 'cancelled']),
+      total: z.number(),
+      createdAt: z.string(),
+    })
+  ),
+  totalRows: z.int(),
+  pageCount: z.int(),
+  query: z.object(orderQuery),
+};
+
+export type OrderQuery = z.infer<z.ZodObject<typeof orderQuery>>;
+export type OrdersPage = z.infer<z.ZodObject<typeof ordersPage>>;
+
+export async function queryOrders(input: Partial<OrderQuery>): Promise<OrdersPage> {
+  const query = z.object(orderQuery).parse(input);
+  const { rows, totalRows } = await db.orders.find({
+    where: query.status === 'all' ? {} : { status: query.status },
+    // The ID breaks ties, so rows with equal values keep one order across pages.
+    orderBy: [[query.sortBy, query.sortDir], ['id', query.sortDir]],
+    limit: PAGE_SIZE,
+    offset: (query.page - 1) * PAGE_SIZE,
+  });
+  return { rows, totalRows, pageCount: Math.max(1, Math.ceil(totalRows / PAGE_SIZE)), query };
+}
+```
+
+`db` stands for your own data layer.
+
+- **Return the query with the page.** The View can then show the active sort and filter, including the ones the model chose.
+- **Allow only listed columns.** `z.enum` rejects any other `sortBy` value. Never put a raw column name from tool arguments into SQL.
+- **Authorize every call.** Limit the query to the signed-in user in both tools. `visibility: ['app']` hides a tool from the model, but it is [not access control](/mcp-apps/security).
+
+### Page Numbers or Cursors
+
+Page numbers let the user see a total and move in both directions. Rows can repeat or go missing if data is added while the user pages. For feeds that change often, or very large tables where offsets get slow, return an opaque `nextCursor` instead and offer **Load more**. Tie a cursor to its sort and filter, and drop it when either changes.
+
+This is pagination inside your own tool. The `cursor` in [`tools/list`](/mcp-apps/mcp/tools) and [`resources/list`](/mcp-apps/mcp/resources) pages through definitions, not your rows.
+
+## Register the Tools
+
+The model-visible tool opens the table:
+
+```ts
+// src/tools/show-orders.ts
+import type { AppToolConfig } from 'sunpeak/mcp';
+import { orderQuery, ordersPage, queryOrders, type OrderQuery } from '../lib/orders';
+
+export const tool: AppToolConfig = {
+  resource: 'orders',
+  title: 'Show Orders',
+  description:
+    'Show orders in an interactive table. Filter by status and sort by date, customer, or total. Returns one page of 25 rows and the total row count.',
+  annotations: { readOnlyHint: true },
+};
+
+export const schema = orderQuery;
+export const outputSchema = ordersPage;
+
+export default async function (args: OrderQuery) {
+  const page = await queryOrders(args);
+  const { status, sortBy, sortDir } = page.query;
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: `${page.totalRows} orders (status: ${status}), sorted by ${sortBy} ${sortDir}. Showing page ${page.query.page} of ${page.pageCount}.`,
+      },
+    ],
+    structuredContent: page,
+  };
+}
+```
+
+The app-only tool loads every later page:
+
+```ts
+// src/tools/list-orders.ts
+import type { AppToolConfig } from 'sunpeak/mcp';
+import { orderQuery, ordersPage, queryOrders, type OrderQuery } from '../lib/orders';
+
+export const tool: AppToolConfig = {
+  title: 'List Orders',
+  description: 'Load a page of orders for the orders table.',
+  annotations: { readOnlyHint: true },
+  _meta: { ui: { visibility: ['app'] } },
+};
+
+export const schema = orderQuery;
+export const outputSchema = ordersPage;
+
+export default async function (args: OrderQuery) {
+  const page = await queryOrders(args);
+  return {
+    content: [{ type: 'text' as const, text: `Page ${page.query.page} of ${page.pageCount}.` }],
+    structuredContent: page,
+  };
+}
+```
+
+These are sunpeak [tool files](/app-framework/tools/tool-file). On a standalone server, pass the same schemas through `z.object()` to [`registerAppTool`](/mcp-apps/server/register-app-tool).
+
+<Note>
+  Treat `structuredContent` as visible to the model. Keep the first page small, and leave out columns the model should not read. See [Tool Results and Model Context](/mcp-apps/server/tool-results-model-context).
+</Note>
+
+## Render the Table
+
+```tsx
+// src/resources/orders/orders.tsx
+import { useState } from 'react';
+import {
+  useCallServerTool,
+  useHostInfo,
+  useLocale,
+  useTimeZone,
+  useToolData,
+  useUpdateModelContext,
+} from 'sunpeak';
+import type { ResourceConfig } from 'sunpeak';
+import type { OrderQuery, OrdersPage } from '../../lib/orders';
+
+export const resource: ResourceConfig = { description: 'Orders table' };
+
+const COLUMNS: { key: OrderQuery['sortBy']; label: string }[] = [
+  { key: 'createdAt', label: 'Date' },
+  { key: 'customer', label: 'Customer' },
+  { key: 'total', label: 'Total (USD)' },
+];
+
+export function OrdersResource() {
+  const { output, isError, isLoading, isCancelled } = useToolData<OrderQuery, OrdersPage>();
+  const canQuery = Boolean(useHostInfo().hostCapabilities?.serverTools);
+  const callServerTool = useCallServerTool();
+  const updateModelContext = useUpdateModelContext();
+  const locale = useLocale();
+  const timeZone = useTimeZone();
+
+  const [loaded, setLoaded] = useState<OrdersPage>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+
+  if (isCancelled) return <p>Request cancelled.</p>;
+  if (isError) return <p role="alert">Couldn't load orders.</p>;
+  if (isLoading || !output) return <p role="status">Loading orders...</p>;
+
+  // The first page comes from the tool result. Later pages replace it.
+  const { query, rows, totalRows, pageCount } = loaded ?? output;
+  const money = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' });
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone });
+
+  async function load(change: Partial<OrderQuery>) {
+    if (!canQuery || pending) return;
+    setPending(true);
+    setError(undefined);
+    try {
+      const result = await callServerTool({
+        name: 'list-orders',
+        // A new sort or filter starts again at page 1.
+        arguments: { ...query, page: 1, ...change },
+      });
+      if (!result || result.isError) throw new Error('list-orders failed');
+      setLoaded(result.structuredContent as OrdersPage);
+    } catch {
+      setError("Couldn't load orders. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function toggle(id: string) {
+    const next = selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id];
+    setSelected(next);
+    updateModelContext({
+      content: [
+        {
+          type: 'text',
+          text: next.length ? `Selected orders: ${next.join(', ')}` : 'No orders selected.',
+        },
+      ],
+    }).catch(() => {
+      // The table still works if the host rejects the update.
+    });
+  }
+
+  return (
+    <section>
+      <label>
+        Status{' '}
+        <select
+          value={query.status}
+          disabled={!canQuery}
+          onChange={(e) => load({ status: e.target.value as OrderQuery['status'] })}
+        >
+          <option value="all">All</option>
+          <option value="open">Open</option>
+          <option value="shipped">Shipped</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </label>
+
+      <div style={{ overflowX: 'auto' }} tabIndex={0} role="region" aria-label="Orders table">
+        <table aria-busy={pending}>
+          <caption>Orders</caption>
+          <thead>
+            <tr>
+              <th scope="col">Select</th>
+              <th scope="col">Order</th>
+              {COLUMNS.map(({ key, label }) => {
+                const active = query.sortBy === key;
+                const ascending = active && query.sortDir === 'asc';
+                return (
+                  <th
+                    key={key}
+                    scope="col"
+                    aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined}
+                  >
+                    <button
+                      type="button"
+                      aria-disabled={!canQuery || pending}
+                      onClick={() => load({ sortBy: key, sortDir: ascending ? 'desc' : 'asc' })}
+                    >
+                      {label}
+                      <span aria-hidden="true">{active ? (ascending ? ' ▲' : ' ▼') : ''}</span>
+                    </button>
+                  </th>
+                );
+              })}
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${row.id}`}
+                    checked={selected.includes(row.id)}
+                    onChange={() => toggle(row.id)}
+                  />
+                </td>
+                <th scope="row">{row.id}</th>
+                <td>{date.format(new Date(row.createdAt))}</td>
+                <td>{row.customer}</td>
+                <td style={{ textAlign: 'right' }}>{money.format(row.total)}</td>
+                <td>{row.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {error && <p role="alert">{error}</p>}
+      <p role="status">
+        {totalRows === 0
+          ? 'No orders match this filter.'
+          : `Page ${query.page} of ${pageCount}, ${totalRows} orders`}
+      </p>
+      <button
+        type="button"
+        aria-disabled={!canQuery || pending || query.page <= 1}
+        onClick={() => query.page > 1 && load({ page: query.page - 1 })}
+      >
+        Previous page
+      </button>
+      <button
+        type="button"
+        aria-disabled={!canQuery || pending || query.page >= pageCount}
+        onClick={() => query.page < pageCount && load({ page: query.page + 1 })}
+      >
+        Next page
+      </button>
+    </section>
+  );
+}
+```
+
+- **Current rows stay on screen while a page loads or fails.** The user keeps their place and can try again.
+- **One request runs at a time.** `load()` ignores input while a request is pending. If you add search-as-you-type, debounce it and ignore any response that is not from the latest request.
+- **The table still renders without `serverTools`.** Hosts that cannot proxy tool calls show the first page with its controls off.
+- **Raw values are formatted in the View.** Send ISO dates and numbers, then use the host's locale and time zone. See [Localization](/mcp-apps/localization).
+
+If you use the SDK without sunpeak, call [`app.callServerTool()`](/mcp-apps/app/requests/call-server-tool) and [`app.updateModelContext()`](/mcp-apps/app/requests/update-model-context) in the same places.
+
+## Fit the Table in the Iframe
+
+- **Scroll wide tables inside their own container.** The example uses `overflow-x: auto` so the page itself never scrolls sideways. `tabIndex={0}` lets keyboard users scroll it.
+- **Prefer pages to infinite scroll inline.** Inline Views often grow with their content, so an endless list makes the conversation longer with every load. Offer [fullscreen](/mcp-apps/app/requests/request-display-mode) for dense tables.
+- **Give virtualized rows a fixed-height container.** Row virtualization needs a scroll area with a known height, which an auto-resizing iframe does not provide. With 25 to 50 rows per page you do not need it.
+- **Hide less important columns on narrow screens.** Use CSS media queries, which respond to the iframe's width.
+
+See [Layout and Display](/mcp-apps/layout) for sizing rules.
+
+## Share Selected Rows with the Model
+
+The model does not see clicks in the View. The example sends the selected order IDs, so the user can select two rows and ask "why are these late?". Each `updateModelContext` call replaces the last one, so always send the full selection, and send an update when it becomes empty.
+
+Send IDs and the few fields the model needs, not whole pages. If the View also shares its filter or sort, put everything in the same update.
+
+To bring back the page and sort after a reload, save the query with [`useViewState`](/app-framework/hooks/use-view-state) on hosts that support it. See [State Persistence](/mcp-apps/state-persistence).
+
+## Export to CSV
+
+Sandboxed Views usually cannot start downloads themselves. Ask the host with [`downloadFile`](/mcp-apps/app/requests/download-file), after checking the `downloadFile` host capability:
+
+```ts
+function csvCell(value: string | number) {
+  let text = String(value);
+  // Stop spreadsheets from running text cells as formulas.
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+const lines = rows.map((row) => [row.id, row.customer, row.total].map(csvCell).join(','));
+
+await app.downloadFile({
+  contents: [
+    {
+      type: 'resource',
+      resource: {
+        uri: 'file:///orders.csv',
+        mimeType: 'text/csv',
+        text: ['id,customer,total', ...lines].join('\r\n'),
+      },
+    },
+  ],
+});
+```
+
+This exports only the loaded rows, so label the button that way. For the full result, build the file on the server and pass a `resource_link`. Large exports may need a [background job](/mcp-apps/long-running-tools).
+
+## Make the Table Accessible
+
+- Use a real `<table>` with a `<caption>`, `scope="col"` headers, and a row header.
+- Put a `<button>` inside each sortable header, and set `aria-sort` only on the sorted column.
+- Give each checkbox a name that identifies its row.
+- Announce page changes in a `role="status"` element. Use `aria-disabled` on paging buttons so they keep focus while a page loads.
+
+See [Accessibility](/mcp-apps/accessibility).
+
+## Test the Table
+
+Mock the app-only tool with `serverTools` in a [simulation](/testing/simulations). This one covers a second page and a failed sort:
+
+```json
+// tests/simulations/show-orders.json
+{
+  "tool": "show-orders",
+  "userMessage": "Show me recent orders",
+  "toolInput": {},
+  "toolResult": {
+    "structuredContent": {
+      "rows": [
+        { "id": "ord_103", "customer": "Acme", "status": "open", "total": 420, "createdAt": "2026-11-03T15:00:00Z" }
+      ],
+      "totalRows": 2,
+      "pageCount": 2,
+      "query": { "status": "all", "sortBy": "createdAt", "sortDir": "desc", "page": 1 }
+    }
+  },
+  "serverTools": {
+    "list-orders": [
+      {
+        "when": { "page": 2 },
+        "result": {
+          "structuredContent": {
+            "rows": [
+              { "id": "ord_102", "customer": "Birch", "status": "shipped", "total": 75, "createdAt": "2026-11-02T15:00:00Z" }
+            ],
+            "totalRows": 2,
+            "pageCount": 2,
+            "query": { "status": "all", "sortBy": "createdAt", "sortDir": "desc", "page": 2 }
+          }
+        }
+      },
+      {
+        "when": { "sortBy": "total" },
+        "result": { "isError": true, "content": [{ "type": "text", "text": "Database unavailable." }] }
+      }
+    ]
+  }
+}
+```
+
+```ts
+// tests/e2e/orders.spec.ts
+import { test, expect } from 'sunpeak/test';
+
+test('pages through orders', async ({ inspector }) => {
+  const app = (await inspector.renderTool('show-orders')).app();
+
+  await expect(app.getByRole('rowheader', { name: 'ord_103' })).toBeVisible();
+  await app.getByRole('button', { name: 'Next page' }).click();
+  await expect(app.getByRole('rowheader', { name: 'ord_102' })).toBeVisible();
+  await expect(app.getByRole('status')).toHaveText('Page 2 of 2, 2 orders');
+});
+
+test('keeps the current rows when a sort fails', async ({ inspector }) => {
+  const app = (await inspector.renderTool('show-orders')).app();
+
+  await app.getByRole('button', { name: 'Total' }).click();
+  await expect(app.getByRole('alert')).toHaveText("Couldn't load orders. Try again.");
+  await expect(app.getByRole('rowheader', { name: 'ord_103' })).toBeVisible();
+});
+```
+
+Add simulations for an empty result and for long values in every column. To run your real query, pass tool input: `inspector.renderTool('show-orders', { status: 'open' })`. Use [evals](/testing/evals) to check that models pick valid `status` and `sortBy` values.
+
+## Checklist
+
+- The first page renders from the tool result, without a second request.
+- Sorting, filtering, and paging run on the server when there is more than one page.
+- Sort columns come from a fixed list, and the sort order has a tiebreaker.
+- Both tools check what the signed-in user can access.
+- `content` states the total, the filter, and which page is shown.
+- Errors keep the current rows on screen.
+- Selected rows reach the model through `updateModelContext`.
+
+## Related
+
+- [Charts and Data Visualization](/mcp-apps/charts)
+- [Forms and User Input](/mcp-apps/forms)
+- [Patterns](/mcp-apps/patterns)
+- [Performance](/mcp-apps/performance)
+- [`callServerTool()`](/mcp-apps/app/requests/call-server-tool)

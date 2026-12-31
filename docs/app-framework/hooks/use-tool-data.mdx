@@ -36,7 +36,7 @@ function useToolData<TInput, TOutput>(
 </ResponseField>
 
 <ResponseField name="defaultOutput" type="TOutput">
-  Fallback value when no output is available. Optional.
+  Fallback value when no output is available. Optional. Passing it sets `isLoading` to `false` from the start, so omit it when you want to show a loading state.
 </ResponseField>
 
 ## Returns
@@ -87,10 +87,7 @@ interface ReviewOutput {
 }
 
 function ReviewResource() {
-  const { input, output, isLoading } = useToolData<ReviewInput, ReviewOutput>(
-    undefined,
-    { title: 'Review', sections: [] }
-  );
+  const { input, output, isLoading } = useToolData<ReviewInput, ReviewOutput>();
 
   if (isLoading) return <div>Loading...</div>;
 

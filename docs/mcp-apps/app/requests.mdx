@@ -219,7 +219,7 @@ for (const resource of result.resources) {
 }
 
 // Paginate if more results exist
-if (result.nextCursor) {
+if (result.nextCursor !== undefined) {
   const next = await app.listServerResources({ cursor: result.nextCursor });
 }
 ```

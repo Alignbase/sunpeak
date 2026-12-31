@@ -51,6 +51,10 @@ The app runs in a sandboxed iframe and exchanges JSON-RPC messages with the host
 Yes. Call back into your server's tools from the app with [`callServerTool`](/mcp-apps/app/requests/call-server-tool). This is how a refresh button reloads data, a form submits, or a control paginates without leaving the conversation. Tools can also be marked app-only (`visibility: ["app"]`) so the model never sees interaction-only tools. See [tool visibility](/mcp-apps/introduction#how-does-tool-visibility-work) and [app tools](/mcp-apps/app/app-tools).
 </Accordion>
 
+<Accordion title="How do I show a large table in an MCP App?">
+Return the first page of rows from the tool the model calls, and let the app load more pages through an app-only tool. Sort and filter on the server, and send only the rows the user selects to the model. See [Data Tables](/mcp-apps/data-tables).
+</Accordion>
+
 <Accordion title="How do I avoid MCP tool timeouts for long-running work?">
 Return a job ID from the first tool call, run the work in a queue or worker, and let the app poll a short status tool. Clients built on the MCP TypeScript SDK stop waiting after 60 seconds by default, and hosts set their own limits. See [Long-Running Tools](/mcp-apps/long-running-tools) for progress, cancellation, and the MCP Tasks extension.
 </Accordion>

@@ -40,12 +40,12 @@ A server that exposes resources declares the `resources` capability during initi
 }
 ```
 
-- `subscribe` means clients can subscribe to resource updates.
-- `listChanged` means the server can notify clients when the available resource list changes.
+- `subscribe` means clients can subscribe to updates for specific resources.
+- `listChanged` means the server can notify clients when the available resources or resource templates change.
 
 ## Discover Resources with `resources/list`
 
-The client calls `resources/list` to discover available resources. This operation supports opaque cursor pagination, so clients must continue while the response contains `nextCursor`.
+The client calls `resources/list` to discover available resources. This operation supports opaque cursor pagination, so clients must continue while the response contains `nextCursor`. An empty string is a valid cursor, so check whether the field is present, not whether it is truthy.
 
 ```json
 {
@@ -117,9 +117,13 @@ Annotations are hints. Clients decide whether to filter, rank, or display resour
 
 ## Subscribe to Changes
 
-When the server advertises `subscribe: true`, clients can send `resources/subscribe` for a URI. The server then sends `notifications/resources/updated` when that resource changes. Clients stop updates with `resources/unsubscribe`.
+How clients subscribe depends on the core protocol revision.
 
-When the server advertises `listChanged: true`, it can send `notifications/resources/list_changed` after resources are added or removed. The client should call `resources/list` again instead of assuming what changed.
+**`2025-11-25` and earlier:** when the server advertises `subscribe: true`, clients can send `resources/subscribe` for a URI. The server then sends `notifications/resources/updated` when that resource changes. Clients stop updates with `resources/unsubscribe`.
+
+**`2026-07-28`:** `resources/subscribe` and `resources/unsubscribe` no longer exist. The client opens one `subscriptions/listen` stream, lists resource URIs in `notifications.resourceSubscriptions`, and sets `resourcesListChanged: true` to hear about list changes. See [What changed in 2026-07-28](/mcp-apps/mcp/2026-07-28#results-and-subscriptions-changed).
+
+In both revisions, a server that advertises `listChanged: true` can send `notifications/resources/list_changed` after resources or resource templates are added or removed. The client should call `resources/list`, and `resources/templates/list` if it uses templates, instead of assuming what changed.
 
 ## Deliver MCP App Views
 
