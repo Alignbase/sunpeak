@@ -57,6 +57,8 @@ renderOrders(result.structuredContent);
 
 Keep a text `content` block even when the View mostly uses `structuredContent`. Text-only hosts, logs, and debugging tools still need a readable summary.
 
+For a full table with sorting, filtering, and row selection, see [Data Tables](/mcp-apps/data-tables).
+
 ## Poll Live Data Deliberately
 
 For dashboards, job progress, or monitoring UIs, poll through an app-only tool. Schedule the next request after the current one completes so slow responses cannot overlap. Stop when the job finishes or the View tears down.
@@ -256,6 +258,7 @@ Avoid putting full tables, binary data, long logs, or private UI state into `con
 
 - [Forms and User Input](/mcp-apps/forms) - Prefill, validate, and submit forms with app-only tools
 - [Charts and Data Visualization](/mcp-apps/charts) - Plot tool results, match host themes, and share selections with the model
+- [Data Tables](/mcp-apps/data-tables) - Page, sort, and filter rows, and share selections with the model
 - [Long-Running Tools](/mcp-apps/long-running-tools) - Start jobs, show progress, and avoid request timeouts
 - [Tool `_meta`](/mcp-apps/server/tool-meta) - Link tools to Views and set visibility
 - [Resource `_meta`](/mcp-apps/server/resource-meta) - Set CSP, permissions, domains, and borders

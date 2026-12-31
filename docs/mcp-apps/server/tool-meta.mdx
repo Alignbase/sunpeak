@@ -74,7 +74,7 @@ For UI-launching tools, this must match a URI registered via [`registerAppResour
 ### `_meta.ui.entrypoints`
 
 <ResponseField name="entrypoints" type="McpUiEntrypoint[]">
-  Ways for the user to open this tool's View from the host's own UI, without a model call. Has an effect only on a tool with a `resourceUri`.
+  Ways for the user to open this tool's View from the host's own UI, without waiting for the model to call the tool. Has an effect only on a tool with a `resourceUri`.
 </ResponseField>
 
 | Type | The user opens the View |
@@ -92,7 +92,16 @@ _meta: {
 annotations: { readOnlyHint: true },
 ```
 
-The host calls the tool with `{}`, so it must work without arguments and should not change anything. Added in SDK 2.2 from the draft specification. Hosts ignore types they do not support, and the sunpeak inspector does not simulate entrypoints.
+Added in SDK 2.2 from the draft specification. When you declare an entrypoint:
+
+- **Accept empty arguments.** The host calls the tool with `{}`, so `inputSchema` cannot have required properties. Return a result the View can render.
+- **Don't change anything.** Opening a View is not a request to act. Set `readOnlyHint: true` if every call is read-only.
+- **Expect the result in model context.** The host may add it to the conversation.
+- **Render from the tool result.** The View should not call the same tool again when it opens.
+
+`visibility` does not apply to the call a host makes to open an entrypoint. A tool with `visibility: ["app"]` can be opened by the user and stay hidden from the model, but hosts that open entrypoints through the model leave it out.
+
+Hosts ignore types they do not support, and the sunpeak inspector does not simulate entrypoints.
 
 ## Visibility Examples
 

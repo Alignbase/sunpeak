@@ -70,15 +70,17 @@ async function fetchAllResources() {
 
   do {
     const result = await app.listServerResources(
-      cursor ? { cursor } : undefined,
+      cursor === undefined ? undefined : { cursor },
     );
     allResources.push(...result.resources);
     cursor = result.nextCursor;
-  } while (cursor);
+  } while (cursor !== undefined);
 
   return allResources;
 }
 ```
+
+Compare the cursor with `undefined` instead of testing whether it is truthy. An empty string is a valid MCP cursor and does not mean the end of the list.
 
 ### Building a resource picker
 

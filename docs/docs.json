@@ -410,6 +410,7 @@
               "mcp-apps/state-persistence",
               "mcp-apps/forms",
               "mcp-apps/charts",
+              "mcp-apps/data-tables",
               "mcp-apps/error-handling",
               "mcp-apps/long-running-tools",
               "mcp-apps/testing",

@@ -44,7 +44,7 @@ Set `listChanged` to `true` only when the server sends `notifications/tools/list
 
 ## Discover Tools with `tools/list`
 
-The client calls `tools/list` to discover the server's tools. This operation supports opaque cursor pagination, so clients must continue while the response contains `nextCursor`.
+The client calls `tools/list` to discover the server's tools. This operation supports opaque cursor pagination, so clients must continue while the response contains `nextCursor`. An empty string is a valid cursor, so check whether the field is present, not whether it is truthy.
 
 ```json
 {

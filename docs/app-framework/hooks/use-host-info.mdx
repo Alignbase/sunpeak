@@ -51,25 +51,24 @@ function useHostInfo(): {
 
 ### HostCapabilities
 
-<ResponseField name="serverTools" type="boolean">
-  Whether the host supports calling server tools.
-</ResponseField>
+The object the host sent in `ui/initialize`. A supported capability is an object, often an empty `{}`, and an unsupported one is absent. Test whether the field is present, and do not compare it with `true`.
 
-<ResponseField name="openLinks" type="boolean">
-  Whether the host supports opening external links.
-</ResponseField>
+| Field | The host can |
+| --- | --- |
+| `serverTools` | Proxy tool calls to your MCP server. |
+| `serverResources` | Proxy resource reads to your MCP server. |
+| `openLinks` | Open external links. |
+| `downloadFile` | Download files for the app. |
+| `message` | Accept messages from the app. Lists the supported content types. |
+| `updateModelContext` | Accept model context updates. Lists the supported content types. |
+| `sampling` | Run model requests for the app. |
+| `viewState` | Save and restore View state. Includes `maxBytes`. |
+| `logging` | Accept log messages. |
+| `sandbox` | Report the permissions and CSP domains it granted. |
 
-<ResponseField name="logging" type="boolean">
-  Whether the host supports structured logging.
-</ResponseField>
-
-<ResponseField name="messages" type="boolean">
-  Whether the host supports sending messages.
-</ResponseField>
-
-<ResponseField name="displayModes" type="boolean">
-  Whether the host supports display mode changes.
-</ResponseField>
+<Note>
+  The exported `HostCapabilities` type is looser than the protocol. It types some fields as `boolean` and names `messages` and `displayModes`, which hosts do not send. Use `message` for messaging support, and `availableModes` from [`useRequestDisplayMode`](/app-framework/hooks/use-request-display-mode) for display modes. For exact types, call `useApp()?.getHostCapabilities()`.
+</Note>
 
 ## Usage
 

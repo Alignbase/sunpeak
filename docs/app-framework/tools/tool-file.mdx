@@ -20,7 +20,7 @@ The filename (without `.ts`) becomes the tool name used by the MCP server. For e
 
 ## Structure
 
-Each tool file exports three things:
+Each tool file exports `tool`, `schema`, and a default handler. It can also export [`outputSchema`](#outputschema-zod-record).
 
 ```ts
 // src/tools/show-albums.ts
@@ -108,6 +108,18 @@ export const schema = {
   limit: z.number().optional().describe('Max results'),
 };
 ```
+
+### `outputSchema` (Zod record)
+
+Optional. A record of Zod types that describes `structuredContent`. sunpeak converts it to JSON Schema and publishes it with the tool, so clients know the shape of the result.
+
+```ts
+export const outputSchema = {
+  albums: z.array(z.object({ id: z.string(), title: z.string() })),
+};
+```
+
+When you export it, every successful result must include matching `structuredContent`. A result that does not match becomes an `isError: true` result. Results that already have `isError: true` are not checked. See [Tool Schemas](/mcp-apps/server/tool-schemas).
 
 ### `default` (handler)
 
@@ -197,7 +209,7 @@ export const schema = {
   action: z.string().describe('Action identifier (e.g., "place_order", "apply_changes")'),
   confirmed: z.boolean().describe('Whether the user confirmed the action'),
   decidedAt: z.string().describe('ISO timestamp of the decision'),
-  payload: z.record(z.unknown()).optional().describe('Domain-specific data for the action'),
+  payload: z.record(z.string(), z.unknown()).optional().describe('Domain-specific data for the action'),
 };
 
 type Args = z.infer<z.ZodObject<typeof schema>>;
